@@ -555,7 +555,7 @@ try {
 
 try {
   const adminRoutes = require('./admin/server/routes/admin');
-  app.use(['/api/admin', '/admin'], adminRoutes);
+  app.use('/api/admin', adminRoutes);
   const adminApp = require('./admin/server/index');
   app.use(adminApp);
 } catch (e) {

@@ -2,7 +2,15 @@ const API_BASE = '/api';
 
 class ApiService {
   getToken() {
-    return localStorage.getItem('zync_token') || localStorage.getItem('zync_admin_token');
+    return (
+      localStorage.getItem('zync_token') ||
+      localStorage.getItem('zync_admin_token') ||
+      localStorage.getItem('zync_creator_token') ||
+      localStorage.getItem('zync_principal_token') ||
+      localStorage.getItem('zync_teacher_token') ||
+      localStorage.getItem('zync_moderator_token') ||
+      localStorage.getItem('zync_student_auth_token')
+    );
   }
 
   setToken(token) {
@@ -10,9 +18,23 @@ class ApiService {
       localStorage.setItem('zync_token', token);
       localStorage.setItem('zync_admin_token', token);
     } else {
-      localStorage.removeItem('zync_token');
-      localStorage.removeItem('zync_admin_token');
-      localStorage.removeItem('zync_user');
+      [
+        'zync_token',
+        'zync_user',
+        'zync_admin_token',
+        'zync_admin_user',
+        'zync_creator_token',
+        'zync_creator_user',
+        'zync_principal_token',
+        'zync_principal_user',
+        'zync_teacher_token',
+        'zync_teacher_user',
+        'zync_moderator_token',
+        'zync_moderator_user',
+        'zync_student_token',
+        'zync_student_auth_token',
+        'zync_student_session'
+      ].forEach((k) => localStorage.removeItem(k));
     }
   }
 

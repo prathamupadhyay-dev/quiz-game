@@ -28,26 +28,12 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      // Fast check: bounce non-admin users immediately without destroying their student session
-      const savedUserStr = localStorage.getItem('zync_user');
-      if (savedUserStr) {
-        try {
-          const parsed = JSON.parse(savedUserStr);
-          if (parsed && parsed.role && parsed.role.toLowerCase() !== 'admin') {
-            if (window.location.port === '5171') {
-              window.location.href = `http://${window.location.hostname}:5172`;
-            } else {
-              window.location.href = '/';
-            }
-            return;
-          }
-        } catch (e) {}
-      }
-
       try {
         const data = await api.getMe();
         if (data.user && data.user.role === 'admin') {
           setUser(data.user);
+          localStorage.setItem('zync_token', token);
+          localStorage.setItem('zync_user', JSON.stringify(data.user));
         } else {
           // Bounce non-admin users back to root
           if (window.location.port === '5171') {

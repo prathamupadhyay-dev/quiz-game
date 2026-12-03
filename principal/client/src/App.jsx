@@ -91,6 +91,19 @@ CRITICAL PROPORTION & ANATOMY RULES (DO NOT USE A GENERIC MANNEQUIN):
 
 Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
 
+function getStoredZyncToken() {
+  return (
+    localStorage.getItem('zync_token') ||
+    localStorage.getItem('zync_creator_token') ||
+    localStorage.getItem('zync_principal_token') ||
+    localStorage.getItem('zync_admin_token') ||
+    localStorage.getItem('zync_teacher_token') ||
+    localStorage.getItem('zync_moderator_token') ||
+    localStorage.getItem('zync_student_auth_token') ||
+    null
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState(() => {
     try {
@@ -106,16 +119,18 @@ export default function App() {
         return qToken;
       }
     } catch (e) {}
-    return localStorage.getItem('zync_token') || localStorage.getItem('zync_creator_token') || localStorage.getItem('zync_principal_token');
+    return getStoredZyncToken();
   });
   const [user, setUser] = useState(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
       const qUser = urlParams.get('user');
       if (qUser) return JSON.parse(qUser);
-    } catch (e) {}
-    const saved = localStorage.getItem('zync_user') || localStorage.getItem('zync_creator_user') || localStorage.getItem('zync_principal_user');
-    return saved ? JSON.parse(saved) : null;
+      const saved = localStorage.getItem('zync_user') || localStorage.getItem('zync_creator_user') || localStorage.getItem('zync_principal_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch (e) {
+      return null;
+    }
   });
 
   const [email, setEmail] = useState('');
@@ -128,7 +143,7 @@ export default function App() {
   // Verify server session and Creator role permissions
   useEffect(() => {
     async function verifyCreatorAccess() {
-      const currentToken = token || localStorage.getItem('zync_token') || localStorage.getItem('zync_creator_token') || localStorage.getItem('zync_principal_token');
+      const currentToken = token || getStoredZyncToken();
       if (!currentToken) {
         setVerifyingAuth(false);
         return;
@@ -137,12 +152,20 @@ export default function App() {
         const res = await fetch('/api/auth/me', {
           headers: { Authorization: `Bearer ${currentToken}` }
         });
-        if (!res.ok) throw new Error('Unauthorized');
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 404) {
+            setToken(null);
+            setUser(null);
+          }
+          setVerifyingAuth(false);
+          return;
+        }
         const data = await res.json();
         const role = (data.user?.role || '').toLowerCase();
         const allowedRoles = ['creator', 'principal', 'admin'];
         if (allowedRoles.includes(role)) {
           setUser(data.user);
+          localStorage.setItem('zync_token', currentToken);
           localStorage.setItem('zync_user', JSON.stringify(data.user));
           setVerifyingAuth(false);
         } else {
@@ -263,6 +286,8 @@ export default function App() {
 
       setToken(data.token);
       setUser(data.user);
+      localStorage.setItem('zync_token', data.token);
+      localStorage.setItem('zync_user', JSON.stringify(data.user));
       localStorage.setItem('zync_creator_token', data.token);
       localStorage.setItem('zync_creator_user', JSON.stringify(data.user));
     } catch (err) {
@@ -273,10 +298,23 @@ export default function App() {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('zync_creator_token');
-    localStorage.removeItem('zync_creator_user');
-    localStorage.removeItem('zync_principal_token');
-    localStorage.removeItem('zync_principal_user');
+    [
+      'zync_token',
+      'zync_user',
+      'zync_admin_token',
+      'zync_admin_user',
+      'zync_creator_token',
+      'zync_creator_user',
+      'zync_principal_token',
+      'zync_principal_user',
+      'zync_teacher_token',
+      'zync_teacher_user',
+      'zync_moderator_token',
+      'zync_moderator_user',
+      'zync_student_token',
+      'zync_student_auth_token',
+      'zync_student_session'
+    ].forEach((k) => localStorage.removeItem(k));
     setToken(null);
     setUser(null);
   };
@@ -508,17 +546,7 @@ export default function App() {
     return null;
   }
 
-  // 2. Immediate local block if authenticated user lacks Creator permission
-  if (user && !allowedCreatorRoles.includes(userRole)) {
-    if (window.location.port === '5175') {
-      window.location.href = `http://${window.location.hostname}:5172`;
-    } else {
-      window.location.href = '/';
-    }
-    return null;
-  }
-
-  // 3. Loading state while verifying server session
+  // 2. Loading state while verifying server session
   if (verifyingAuth) {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono text-sm">

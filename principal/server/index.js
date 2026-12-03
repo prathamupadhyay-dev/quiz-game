@@ -63,8 +63,8 @@ function requireCreatorRole(req, res, next) {
   next();
 }
 
-app.use(['/api/principal', '/principal'], requireDb, requireAuth, requireCreatorRole);
-app.use(['/api/creator', '/creator'], requireDb, requireAuth, requireCreatorRole);
+app.use('/api/principal', requireDb, requireAuth, requireCreatorRole);
+app.use('/api/creator', requireDb, requireAuth, requireCreatorRole);
 
 
 const PORTAL_MAP = {

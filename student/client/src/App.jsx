@@ -99,11 +99,58 @@ const PAD_OPTIONS = [
   }
 ];
 
+const AUTH_STORAGE_KEYS = [
+  'zync_token',
+  'zync_user',
+  'zync_admin_token',
+  'zync_admin_user',
+  'zync_creator_token',
+  'zync_creator_user',
+  'zync_principal_token',
+  'zync_principal_user',
+  'zync_teacher_token',
+  'zync_teacher_user',
+  'zync_moderator_token',
+  'zync_moderator_user',
+  'zync_student_token',
+  'zync_student_auth_token',
+  'zync_student_session'
+];
+
+function clearAllAuthStorage() {
+  AUTH_STORAGE_KEYS.forEach((k) => localStorage.removeItem(k));
+}
+
+function getStoredAuthToken() {
+  return (
+    localStorage.getItem('zync_token') ||
+    localStorage.getItem('zync_student_auth_token') ||
+    localStorage.getItem('zync_student_token') ||
+    localStorage.getItem('zync_admin_token') ||
+    localStorage.getItem('zync_creator_token') ||
+    localStorage.getItem('zync_principal_token') ||
+    localStorage.getItem('zync_teacher_token') ||
+    localStorage.getItem('zync_moderator_token') ||
+    ''
+  );
+}
+
+// Clear all auth keys immediately if arriving from a cross-portal signout
+try {
+  const initParams = new URLSearchParams(window.location.search);
+  if (initParams.get('signout') === '1') {
+    clearAllAuthStorage();
+    initParams.delete('signout');
+    const cleanQs = initParams.toString();
+    window.history.replaceState({}, document.title, window.location.pathname + (cleanQs ? `?${cleanQs}` : ''));
+  }
+} catch (e) {}
+
 export default function App() {
   // -------------------------------------------------------------
   // STATE: AUTH & STUDENT PROFILE
   // -------------------------------------------------------------
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('zync_token') || localStorage.getItem('zync_student_auth_token') || '');
+  const [authToken, setAuthToken] = useState(() => getStoredAuthToken());
   const [student, setStudent] = useState(() => {
     try {
       const saved = localStorage.getItem('zync_user');
@@ -122,7 +169,7 @@ export default function App() {
   const [newPodiumComment, setNewPodiumComment] = useState('');
   const [sendingComment, setSendingComment] = useState(false);
   const [isWarping, setIsWarping] = useState(false);
-  const [showStage, setShowStage] = useState(() => Boolean(localStorage.getItem('zync_token') || localStorage.getItem('zync_student_auth_token')));
+  const [showStage, setShowStage] = useState(() => Boolean(getStoredAuthToken()));
 
   // -------------------------------------------------------------
   // STATE: CHARACTER CUSTOMIZER & WARDROBE
@@ -234,15 +281,18 @@ export default function App() {
         .then(data => {
           if (data.student) {
             setStudent(data.student);
+            localStorage.setItem('zync_token', authToken);
+            localStorage.setItem('zync_user', JSON.stringify(data.student));
             if (data.student.avatarConfig) {
               setAvatarConfig(data.student.avatarConfig);
             }
           }
         })
         .catch(() => {
+          clearAllAuthStorage();
           setAuthToken('');
-          localStorage.removeItem('zync_student_auth_token');
           setStudent(null);
+          setShowStage(false);
         });
     }
   }, [authToken]);
@@ -260,9 +310,12 @@ export default function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to authenticate');
 
+      localStorage.setItem('zync_token', data.token);
+      localStorage.setItem('zync_user', JSON.stringify(data.student));
       localStorage.setItem('zync_student_auth_token', data.token);
       setAuthToken(data.token);
       setStudent(data.student);
+      setShowStage(true);
       if (data.student.avatarConfig) {
         setAvatarConfig(data.student.avatarConfig);
       }
@@ -320,6 +373,7 @@ export default function App() {
       localStorage.setItem('zync_student_auth_token', data.token);
       localStorage.setItem('zync_admin_token', data.token);
       localStorage.setItem('zync_creator_token', data.token);
+      localStorage.setItem('zync_principal_token', data.token);
       localStorage.setItem('zync_teacher_token', data.token);
       localStorage.setItem('zync_moderator_token', data.token);
 
@@ -445,8 +499,7 @@ export default function App() {
   };
 
   const handleSignOut = () => {
-    localStorage.removeItem('zync_student_auth_token');
-    localStorage.removeItem('zync_student_session');
+    clearAllAuthStorage();
     setAuthToken('');
     setStudent(null);
     setSession(null);

@@ -66,16 +66,16 @@ export default function PortalSwitcher({ current = 'admin', currentUser = null }
     }
   }, [currentUser]);
 
-  const token = useMemo(() => {
-    return (
-      localStorage.getItem('zync_token') ||
-      localStorage.getItem('zync_admin_token') ||
-      localStorage.getItem('zync_creator_token') ||
-      localStorage.getItem('zync_teacher_token') ||
-      localStorage.getItem('zync_moderator_token') ||
-      ''
-    );
-  }, []);
+  const token =
+    localStorage.getItem('zync_token') ||
+    localStorage.getItem('zync_admin_token') ||
+    localStorage.getItem('zync_creator_token') ||
+    localStorage.getItem('zync_principal_token') ||
+    localStorage.getItem('zync_teacher_token') ||
+    localStorage.getItem('zync_moderator_token') ||
+    localStorage.getItem('zync_student_auth_token') ||
+    localStorage.getItem('zync_student_token') ||
+    '';
 
   const rawRole = (user?.role || 'admin').toLowerCase();
 
@@ -159,6 +159,13 @@ export default function PortalSwitcher({ current = 'admin', currentUser = null }
       setAccessDeniedNotice(`Locked: The ${p.name} module requires ${p.roles.map(r => r.toUpperCase()).join(' or ')} permission.`);
       setTimeout(() => setAccessDeniedNotice(null), 4000);
       return;
+    }
+
+    if (token) {
+      localStorage.setItem('zync_token', token);
+    }
+    if (user) {
+      localStorage.setItem('zync_user', JSON.stringify(user));
     }
 
     const isMultiPortDev = ['5171', '5172', '5173', '5174', '5175'].includes(window.location.port);
@@ -260,19 +267,29 @@ export default function PortalSwitcher({ current = 'admin', currentUser = null }
   };
 
   const handleSignOut = () => {
-    localStorage.removeItem('zync_token');
-    localStorage.removeItem('zync_user');
-    localStorage.removeItem('zync_admin_token');
-    localStorage.removeItem('zync_creator_token');
-    localStorage.removeItem('zync_teacher_token');
-    localStorage.removeItem('zync_moderator_token');
-    localStorage.removeItem('zync_student_token');
+    [
+      'zync_token',
+      'zync_user',
+      'zync_admin_token',
+      'zync_admin_user',
+      'zync_creator_token',
+      'zync_creator_user',
+      'zync_principal_token',
+      'zync_principal_user',
+      'zync_teacher_token',
+      'zync_teacher_user',
+      'zync_moderator_token',
+      'zync_moderator_user',
+      'zync_student_token',
+      'zync_student_auth_token',
+      'zync_student_session'
+    ].forEach((k) => localStorage.removeItem(k));
 
     const isMultiPortDev = ['5171', '5172', '5173', '5174', '5175'].includes(window.location.port);
     if (isMultiPortDev) {
-      window.location.href = `http://${window.location.hostname}:5172`;
+      window.location.href = `http://${window.location.hostname}:5172/?signout=1`;
     } else {
-      window.location.href = '/';
+      window.location.href = '/?signout=1';
     }
   };
 
