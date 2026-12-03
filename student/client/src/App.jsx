@@ -1415,21 +1415,11 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // SCREEN 2.5: WAITING ROOM SCREEN (PENDING HOST / MODERATOR ADMISSION)
+  // SCREEN 2.5: INITIAL ROOM SYNC SPINNER
   // ---------------------------------------------------------------------------
-  if (session && (!gameState || gameState.status === 'waiting_approval' || gameState.waiting || gameState.status === 'declined')) {
-    const isDeclined = gameState?.status === 'declined';
-    const myConfig = session?.avatarConfig || avatarConfig;
-    const currentCharId = myConfig?.presetOutfit || 'naruto';
-    const currentCharData = characterRegistry[currentCharId] || characterList.find(c => c.characterId === currentCharId) || {
-      name: 'Hero',
-      animeName: 'Universe',
-      color: '#5E5CE6'
-    };
-
+  if (session && !gameState) {
     return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 relative overflow-hidden select-none">
-        {/* Background Atmosphere */}
+      <div className="h-screen w-full bg-black text-white flex flex-col items-center justify-center p-6 relative overflow-hidden select-none">
         <Squares
           direction="diagonal"
           speed={0.3}
@@ -1437,130 +1427,19 @@ export default function App() {
           borderColor="rgba(255, 255, 255, 0.03)"
           hoverFillColor="rgba(94, 92, 230, 0.2)"
         />
-
-        {/* Ambient Character Spotlight Glow */}
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] rounded-full blur-[140px] pointer-events-none opacity-25 transition-colors duration-700"
-          style={{ backgroundColor: currentCharData?.color || '#5E5CE6' }}
-        />
-
-        {/* Top Header Bar: Room Code & Leave Button */}
-        <header className="w-full flex items-center justify-between z-20 max-w-4xl mx-auto">
-          {/* Room Code Badge */}
-          <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-2xl bg-white/[0.05] backdrop-blur-2xl border border-white/10 shadow-xl">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">ROOM PIN</span>
-            <span className="font-mono font-black text-lg sm:text-xl tracking-wider text-white">
-              {session?.pin}
-            </span>
+        <div className="relative z-10 flex flex-col items-center gap-4 text-center">
+          <div className="w-10 h-10 border-2 border-[#5E5CE6] border-t-transparent rounded-full animate-spin" />
+          <div className="text-sm font-mono font-bold text-white tracking-wider">
+            Joining Room {session?.pin}...
           </div>
-
-          {/* Leave Button */}
           <button
+            type="button"
             onClick={handleLeaveGame}
-            title="Leave Queue"
-            className="group flex items-center gap-2 h-11 px-4 rounded-2xl bg-white/[0.06] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-white/70 hover:text-red-400 font-bold text-xs transition-all cursor-pointer shadow-lg active:scale-95 backdrop-blur-xl"
+            className="text-xs text-neutral-400 hover:text-white underline cursor-pointer mt-2"
           >
-            <LogOut size={15} className="group-hover:-translate-x-0.5 transition-transform" />
-            <span>Leave</span>
+            Cancel
           </button>
-        </header>
-
-        {/* Center Showcase: Pulse Radar + Character Preview */}
-        <main className="flex-1 flex flex-col items-center justify-center text-center z-10 my-auto py-2">
-          {isDeclined ? (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="max-w-md p-6 rounded-3xl bg-rose-500/10 border border-rose-500/30 backdrop-blur-2xl text-center space-y-3 shadow-2xl"
-            >
-              <div className="w-16 h-16 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto border border-rose-500/40">
-                <X size={32} />
-              </div>
-              <h2 className="text-xl font-black text-white">Admission Declined</h2>
-              <p className="text-xs text-neutral-300">
-                The presenter or moderator declined admission to this room.
-              </p>
-              <button
-                type="button"
-                onClick={handleLeaveGame}
-                className="h-12 px-6 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition active:scale-95 cursor-pointer"
-              >
-                Return to Stage
-              </button>
-            </motion.div>
-          ) : (
-            <>
-              {/* "Joined as: {username}" Holographic Pill */}
-              <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.08] backdrop-blur-2xl border border-white/15 shadow-xl mb-4"
-              >
-                <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#FBBF24] animate-ping" />
-                <span className="text-xs text-white/60 font-semibold tracking-wide">Joined as</span>
-                <span className="text-sm font-black text-white tracking-wide">{session?.nickname}</span>
-              </motion.div>
-
-              {/* Character Radar Pulse Stage */}
-              <div className="relative flex flex-col items-center justify-center my-2">
-                {/* Radar Ripple Waves */}
-                <div className="absolute w-72 h-72 rounded-full border border-amber-400/20 animate-ping pointer-events-none" style={{ animationDuration: '3s' }} />
-                <div className="absolute w-56 h-56 rounded-full border border-amber-400/30 animate-pulse pointer-events-none" />
-
-                {/* Outer Aura Glow */}
-                <div
-                  className="absolute bottom-2 w-72 sm:w-80 h-16 rounded-[100%] blur-2xl pointer-events-none transition-colors duration-500 opacity-60"
-                  style={{
-                    backgroundColor: currentCharData?.color ? `${currentCharData.color}50` : 'rgba(94, 92, 230, 0.4)'
-                  }}
-                />
-                {/* Center Floor Disc */}
-                <div className="absolute bottom-3 w-48 sm:w-56 h-8 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
-
-                <CharacterAvatar
-                  config={myConfig}
-                  mode="fullBody"
-                  size={300}
-                  animate="idle"
-                  characterRegistry={characterRegistry}
-                />
-              </div>
-
-              {/* Character Name */}
-              <div className="mt-2 text-center">
-                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
-                  {currentCharData?.name || 'Character Outfit'}
-                </h2>
-                <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-neutral-400 mt-0.5">
-                  {currentCharData?.animeName || 'Anime Universe'}
-                </p>
-              </div>
-            </>
-          )}
-        </main>
-
-        {/* Footer: Radar Status Pill */}
-        {!isDeclined && (
-          <footer className="w-full flex flex-col items-center justify-center pb-2 z-20 max-w-md mx-auto text-center">
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="h-14 px-6 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-amber-400/30 shadow-[0_0_25px_rgba(251,191,36,0.15)] inline-flex items-center gap-3"
-            >
-              <div className="w-3 h-3 rounded-full bg-amber-400 relative flex items-center justify-center">
-                <span className="absolute w-5 h-5 rounded-full bg-amber-400/40 animate-ping" />
-              </div>
-              <div className="text-left">
-                <div className="text-xs font-black text-amber-300 uppercase tracking-wider">
-                  Waiting for Admission
-                </div>
-                <div className="text-[11px] text-white/70 font-medium">
-                  Presenter or moderator will admit you into the lobby shortly
-                </div>
-              </div>
-            </motion.div>
-          </footer>
-        )}
+        </div>
       </div>
     );
   }

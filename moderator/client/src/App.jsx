@@ -292,33 +292,6 @@ export default function App() {
   };
 
   // Moderation action handlers
-  const handleAdmit = async (playerId, all = false) => {
-    if (!selectedGameId) return;
-    try {
-      await fetch('/api/moderation/admit', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ gameId: selectedGameId, playerId, all })
-      });
-    } catch (err) {}
-  };
-
-  const handleDecline = async (playerId) => {
-    try {
-      await fetch('/api/moderation/decline', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ playerId })
-      });
-    } catch (err) {}
-  };
-
   const handleToggleCommenting = async (playerId, canComment) => {
     if (!selectedGameId) return;
     try {
@@ -468,7 +441,7 @@ export default function App() {
 
   // 2. Room Supervision Console (When inspecting a room)
   if (selectedGameId && moderationData) {
-    const { game, quiz, waitingPlayers, players, comments, logs } = moderationData;
+    const { game, quiz, players, comments, logs } = moderationData;
     const isPaused = game?.status === 'paused';
 
     return (
@@ -570,63 +543,6 @@ export default function App() {
               </span>
             </div>
           </div>
-
-          {/* Admission Queue (If students are waiting in lobby) */}
-          {waitingPlayers && waitingPlayers.length > 0 && (
-            <div className="bg-amber-500/10 backdrop-blur-2xl border border-amber-500/30 rounded-2xl p-5 shadow-xl space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <UserCheck size={20} className="text-amber-400" />
-                  <h3 className="text-sm font-bold tracking-wider uppercase font-mono text-amber-300">
-                    Admission Queue ({waitingPlayers.length} Waiting)
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAdmit(null, true)}
-                  className="h-9 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs transition cursor-pointer"
-                >
-                  Admit All
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {waitingPlayers.map((wp) => (
-                  <div
-                    key={wp._id}
-                    className="p-3 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <CharacterAvatar
-                        config={wp.avatarConfig}
-                        mode="bust"
-                        size={32}
-                        characterRegistry={characterRegistry}
-                      />
-                      <span className="text-sm font-bold text-white truncate">{wp.nickname}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleAdmit(wp._id)}
-                        className="h-8 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold transition cursor-pointer"
-                      >
-                        Admit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDecline(wp._id)}
-                        className="h-8 px-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 text-xs font-bold transition cursor-pointer"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* 2-Column Split: Active Players Roster & Live Comments / Audit Feed */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

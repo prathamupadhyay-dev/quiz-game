@@ -212,8 +212,8 @@ app.get('/api/games/:id/moderation-state', requireDb, requireAuth, requireModera
     }
 
     const allGamePlayers = await Player.find({ gameId: game._id }).sort({ joinedAt: 1 }).populate('avatarId');
-    const waitingPlayers = allGamePlayers.filter((p) => p.status === 'waiting_approval');
-    const activePlayers = allGamePlayers.filter((p) => p.status !== 'waiting_approval' && p.status !== 'declined');
+    const waitingPlayers = [];
+    const activePlayers = allGamePlayers.filter((p) => p.status !== 'declined' && p.status !== 'left');
 
     const comments = await Comment.find({ gameId: game._id })
       .populate('playerId', 'nickname avatarConfig')

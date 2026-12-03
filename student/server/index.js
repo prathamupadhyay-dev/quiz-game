@@ -88,19 +88,8 @@ async function requirePlayer(req, res, next) {
     }
 
     if (player.status === 'waiting_approval') {
-      return res.json({
-        waiting: true,
-        status: 'waiting_approval',
-        nickname: player.nickname,
-        message: 'Waiting for presenter or moderator to admit you into the lobby...'
-      });
-    }
-
-    if (player.status === 'declined') {
-      return res.status(403).json({
-        error: 'Admission request was declined by host',
-        status: 'declined'
-      });
+      player.status = 'active';
+      await player.save();
     }
 
     if (player.status === 'kicked' || player.status === 'banned') {
@@ -550,19 +539,18 @@ app.post('/api/join', requireDb, async (req, res) => {
       if (duplicate.status === 'kicked') {
         return res.status(403).json({ error: 'You were removed from this game' });
       }
-      if (duplicate.status === 'left') {
+      if (duplicate.status === 'left' || duplicate.status === 'declined') {
         await Player.findByIdAndDelete(duplicate._id);
       } else if (game.status === 'lobby' || duplicate.status === 'waiting_approval') {
         const newSessionToken = crypto.randomUUID();
         duplicate.sessionToken = newSessionToken;
         if (studentId) duplicate.userId = studentId;
         if (avatarConfig) duplicate.avatarConfig = avatarConfig;
-        duplicate.status = 'waiting_approval';
+        duplicate.status = 'active';
         duplicate.joinedAt = new Date();
         await duplicate.save();
 
         return res.json({
-          waiting: true,
           player: {
             _id: duplicate._id,
             nickname: duplicate.nickname,
@@ -614,7 +602,7 @@ app.post('/api/join', requireDb, async (req, res) => {
       nickname: cleanNickname,
       avatarConfig: avatarConfig || null,
       sessionToken,
-      status: 'waiting_approval',
+      status: 'active',
       score: 0,
       rank: existingPlayers.length + 1,
       previousRank: existingPlayers.length + 1,
@@ -622,7 +610,6 @@ app.post('/api/join', requireDb, async (req, res) => {
     });
 
     res.json({
-      waiting: true,
       player: {
         _id: player._id,
         nickname: player.nickname,
@@ -655,7 +642,10 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
     }
 
     // Fetch all players in this game for lobby & leaderboard
-    const allPlayers = await Player.find({ gameId: game._id, status: { $ne: 'banned' } }).sort({ joinedAt: 1 });
+    const allPlayers = await Player.find({
+      gameId: game._id,
+      status: { $nin: ['banned', 'kicked', 'left', 'declined'] }
+    }).sort({ joinedAt: 1 });
     const sortedPlayers = [...allPlayers].sort((a, b) => b.score - a.score);
 
     // Compute live rank

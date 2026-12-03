@@ -37,7 +37,7 @@ const playerSchema = new mongoose.Schema({
   status: {
     type: String,
     enum: ['active', 'waiting_approval', 'declined', 'muted', 'kicked', 'banned', 'left'],
-    default: 'waiting_approval'
+    default: 'active'
   },
   canComment: {
     type: Boolean,

@@ -402,8 +402,8 @@ app.get('/api/games/:id/host-state', requireDb, requireAuth, async (req, res) =>
     
     // Fetch all players for this game
     const allGamePlayers = await Player.find({ gameId: game._id }).sort({ joinedAt: 1 }).populate('avatarId');
-    const waitingPlayers = allGamePlayers.filter((p) => p.status === 'waiting_approval');
-    const activePlayers = allGamePlayers.filter((p) => p.status === 'active' || p.status === 'muted');
+    const waitingPlayers = [];
+    const activePlayers = allGamePlayers.filter((p) => p.status === 'active' || p.status === 'muted' || p.status === 'waiting_approval');
 
     // Handle Countdown State Auto-Advance
     let countdownRemaining = null;

@@ -382,8 +382,7 @@ export default function App() {
           game: data.game,
           quiz: data.quiz,
           totalPlayers: 0,
-          players: [],
-          waitingPlayers: []
+          players: []
         });
       } else {
         alert(data.error || 'Failed to start game session');
@@ -394,34 +393,6 @@ export default function App() {
   };
 
   // Game Control Handlers
-  const handleAdmitPlayer = async (playerId, all = false) => {
-    if (!activeGameId) return;
-    try {
-      await fetch(`/api/games/${activeGameId}/admit`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ playerId, all })
-      });
-    } catch (err) {}
-  };
-
-  const handleDeclinePlayer = async (playerId) => {
-    if (!activeGameId) return;
-    try {
-      await fetch(`/api/games/${activeGameId}/decline`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ playerId })
-      });
-    } catch (err) {}
-  };
-
   const handleStartGame = async (bypass = false) => {
     if (!activeGameId) return;
     await fetch(`/api/games/${activeGameId}/start`, {
@@ -587,7 +558,7 @@ export default function App() {
 
   // 2. Active Quiz Arena (Projector Fullscreen Experience)
   if (activeGameId && gameState) {
-    const { game, currentQuestion, optionCounts, answeredCount, totalPlayers, topLeaderboard, players, waitingPlayers } = gameState;
+    const { game, currentQuestion, optionCounts, answeredCount, totalPlayers, topLeaderboard, players } = gameState;
 
     return (
       <div className="min-h-screen flex flex-col bg-black text-white relative overflow-hidden select-none">
@@ -682,39 +653,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Admission Queue Card (If any students are waiting) */}
-                {waitingPlayers && waitingPlayers.length > 0 && (
-                  <div className="bg-amber-500/10 backdrop-blur-2xl border border-amber-500/30 rounded-2xl p-4 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300">
-                        <UserCheck size={20} />
-                      </div>
-                      <div>
-                        <div className="text-xs uppercase font-mono tracking-wider text-amber-400 font-bold flex items-center gap-2">
-                          <span>Admission Queue</span>
-                          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black font-black text-[10px]">
-                            {waitingPlayers.length} Waiting
-                          </span>
-                        </div>
-                        <p className="text-xs text-neutral-300 mt-0.5">
-                          Students waiting for presenter admission into the quiz room
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => handleAdmitPlayer(null, true)}
-                        className="h-10 px-5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs transition cursor-pointer active:scale-95 flex items-center gap-1.5 shadow-md shadow-emerald-500/20"
-                      >
-                        <Check size={16} strokeWidth={3} />
-                        <span>Admit All</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
                 {/* Main 2-Column Split: Left = Ordered List, Right = Big Character Spotlight */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-[460px]">
                   {/* Left Column (5 cols): List by Usernames in Order of Joining */}
@@ -733,50 +671,6 @@ export default function App() {
 
                     {/* Scrollable list */}
                     <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 max-h-[440px]">
-                      {/* Show waiting list items first if any */}
-                      {waitingPlayers && waitingPlayers.map((wp) => (
-                        <div
-                          key={wp._id}
-                          className="w-full flex items-center justify-between p-3 rounded-2xl border border-amber-500/30 bg-amber-500/5 text-left"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <span className="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-300 font-mono font-bold text-xs flex items-center justify-center shrink-0">
-                              ?
-                            </span>
-                            <div className="shrink-0">
-                              <CharacterAvatar
-                                config={wp.avatarConfig}
-                                mode="bust"
-                                size={36}
-                                characterRegistry={characterRegistry}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate">{wp.nickname}</div>
-                              <div className="text-[10px] text-amber-400 font-mono">Waiting for admission</div>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleAdmitPlayer(wp._id)}
-                              className="h-8 px-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 rounded-lg text-xs font-bold transition cursor-pointer"
-                              title="Admit"
-                            >
-                              Admit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeclinePlayer(wp._id)}
-                              className="h-8 px-2 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 rounded-lg text-xs font-bold transition cursor-pointer"
-                              title="Decline"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
                       {/* Active joined players */}
                       {players && players.length > 0 ? (
                         players.map((p, idx) => {
