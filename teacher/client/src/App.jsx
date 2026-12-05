@@ -35,7 +35,11 @@ import {
   Edit,
   TrendingUp,
   TrendingDown,
-  Crown
+  Crown,
+  History,
+  BarChart3,
+  Eye,
+  HelpCircle
 } from 'lucide-react';
 
 const hyperspeedConfig = {
@@ -168,11 +172,18 @@ export default function App() {
   }, [token]);
 
   // Presentor dashboard state
+  const [dashboardTab, setDashboardTab] = useState('present'); // 'present' | 'history'
   const [quizzes, setQuizzes] = useState([]);
   const [categories, setCategories] = useState([]);
   const [activeGameId, setActiveGameId] = useState(null);
   const [gameState, setGameState] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+
+  // Presenter Quiz History & Session Report state
+  const [historySessions, setHistorySessions] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [selectedReport, setSelectedReport] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
 
   // Character registry & student selection for projector showcase
   const [characterRegistry, setCharacterRegistry] = useState({});
@@ -185,6 +196,8 @@ export default function App() {
   const [newTitle, setNewTitle] = useState('');
   const [newCategory, setNewCategory] = useState('');
   const [newLobbyCountdown, setNewLobbyCountdown] = useState(5);
+  const [newQuestionTime, setNewQuestionTime] = useState(20);
+  const [newResultsDuration, setNewResultsDuration] = useState(6);
   const [newQuestions, setNewQuestions] = useState([
     {
       text: 'What does REST stand for?',
@@ -205,6 +218,8 @@ export default function App() {
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] = useState('');
   const [editLobbyCountdown, setEditLobbyCountdown] = useState(5);
+  const [editQuestionTime, setEditQuestionTime] = useState(20);
+  const [editResultsDuration, setEditResultsDuration] = useState(6);
 
   // Load characters registry from MongoDB
   useEffect(() => {
@@ -221,6 +236,40 @@ export default function App() {
       })
       .catch(() => {});
   }, []);
+
+  const loadHistory = async () => {
+    if (!token) return;
+    setHistoryLoading(true);
+    try {
+      const res = await fetch('/api/games/history', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setHistorySessions(Array.isArray(data.history) ? data.history : []);
+      }
+    } catch (err) {
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const loadSessionReport = async (gameId) => {
+    if (!token || !gameId) return;
+    setReportLoading(true);
+    try {
+      const res = await fetch(`/api/games/${gameId}/report`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedReport(data);
+      }
+    } catch (err) {
+    } finally {
+      setReportLoading(false);
+    }
+  };
 
   // Load quizzes and categories when logged in
   useEffect(() => {
@@ -247,6 +296,12 @@ export default function App() {
       })
       .catch(() => {});
   }, [token]);
+
+  useEffect(() => {
+    if (token && !activeGameId && dashboardTab === 'history') {
+      loadHistory();
+    }
+  }, [token, activeGameId, dashboardTab]);
 
   // Auto-select first player when players change if none selected or selected player left
   useEffect(() => {
@@ -490,6 +545,7 @@ export default function App() {
     if (!newTitle.trim() || !newCategory) return;
 
     try {
+      const qTime = Number(newQuestionTime) || 20;
       const res = await fetch('/api/quizzes', {
         method: 'POST',
         headers: {
@@ -499,8 +555,10 @@ export default function App() {
         body: JSON.stringify({
           title: newTitle.trim(),
           categoryId: newCategory,
-          questions: newQuestions,
-          lobbyCountdown: Number(newLobbyCountdown) || 5
+          questions: newQuestions.map((q) => ({ ...q, timeLimit: qTime })),
+          lobbyCountdown: newLobbyCountdown === '' ? 5 : Number(newLobbyCountdown),
+          questionTimeLimit: qTime,
+          resultsDuration: newResultsDuration === '' ? 6 : Number(newResultsDuration)
         })
       });
 
@@ -510,6 +568,8 @@ export default function App() {
         setShowCreateModal(false);
         setNewTitle('');
         setNewLobbyCountdown(5);
+        setNewQuestionTime(20);
+        setNewResultsDuration(6);
       }
     } catch (err) {
       alert('Failed to save quiz');
@@ -521,6 +581,8 @@ export default function App() {
     setEditTitle(q.title);
     setEditCategory(q.categoryId?._id || q.categoryId || (categories[0]?._id || ''));
     setEditLobbyCountdown(q.lobbyCountdown !== undefined ? q.lobbyCountdown : 5);
+    setEditQuestionTime(q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20);
+    setEditResultsDuration(q.resultsDuration !== undefined ? q.resultsDuration : 6);
     setShowEditModal(true);
   };
 
@@ -538,7 +600,9 @@ export default function App() {
         body: JSON.stringify({
           title: editTitle.trim(),
           categoryId: editCategory,
-          lobbyCountdown: Number(editLobbyCountdown) || 5
+          lobbyCountdown: editLobbyCountdown === '' ? 5 : Number(editLobbyCountdown),
+          questionTimeLimit: Number(editQuestionTime) || 20,
+          resultsDuration: editResultsDuration === '' ? 6 : Number(editResultsDuration)
         })
       });
 
@@ -610,8 +674,8 @@ export default function App() {
 
     return (
       <div className="h-screen flex flex-col bg-black text-white relative overflow-hidden select-none">
-        {/* Universal Top-Center Shiny ZYNC + Top-Right Settings Pod (No Header Line) */}
-        <PortalSwitcher current="presentor" currentUser={user} />
+        {/* Universal Top-Center Shiny ZYNC + Top-Right Settings Pod (Settings hidden after quiz starts) */}
+        <PortalSwitcher current="presentor" currentUser={user} hideSettings={game.status !== 'lobby'} />
 
         {/* Minimal Floating Back Button on Top-Left (Matches Settings Gear Style) */}
         <div className="fixed top-3.5 left-4 z-50">
@@ -719,9 +783,6 @@ export default function App() {
                                   <div className="text-sm font-bold text-white truncate">
                                     {p.nickname}
                                   </div>
-                                  <div className="text-xs text-neutral-400 truncate font-medium">
-                                    {pChar?.name || pCharId}
-                                  </div>
                                 </div>
                               </div>
 
@@ -745,7 +806,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Right Column (7 cols): Character Avatar + Username Only */}
+                  {/* Right Column (7 cols): Character Avatar + Username + Character Name */}
                   <div className="lg:col-span-7 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-6 flex flex-col items-center justify-center text-center relative overflow-hidden shadow-2xl min-h-0">
                     {selectedStudent ? (
                       <>
@@ -773,11 +834,17 @@ export default function App() {
                           />
                         </div>
 
-                        {/* Username */}
-                        <div className="z-10 w-full pt-3">
+                        {/* Username & Character Name */}
+                        <div className="z-10 w-full pt-3 space-y-0.5">
                           <h2 className="text-3xl sm:text-4xl font-black text-white tracking-wide">
                             {selectedStudent.nickname}
                           </h2>
+                          <p
+                            className="text-sm sm:text-base font-extrabold tracking-wider"
+                            style={{ color: selectedCharData?.color || '#34D399' }}
+                          >
+                            {selectedCharData?.name || selectedCharId}
+                          </p>
                         </div>
                       </>
                     ) : (
@@ -793,47 +860,39 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Bottom-Right Action Area: High-Craft Start Button (No Quick Start) */}
+                {/* Bottom-Right Action Area: Frosted Glass Pill Start Button (Matching User Leave Style) */}
                 <div className="flex items-center justify-end gap-4 shrink-0">
                   {isCountdown ? (
-                    <div className="flex items-center gap-4">
-                      <div className="flex items-center gap-3 px-5 py-3 rounded-2xl bg-sky-500/15 border border-sky-400/35 backdrop-blur-2xl">
-                        <Timer size={22} className="text-sky-400 animate-spin" />
-                        <span className="text-lg font-black text-white">
-                          Starting in <span className="font-mono text-sky-300 text-2xl">{countdownRemaining}s</span>
+                    <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 px-5 h-11 rounded-2xl bg-sky-500/15 border border-sky-400/35 backdrop-blur-2xl">
+                        <Timer size={18} className="text-sky-400 animate-spin" />
+                        <span className="text-sm font-bold text-white">
+                          Starting in <span className="font-mono text-sky-300 text-base">{countdownRemaining}s</span>
                         </span>
                       </div>
-                      <StarBorder
-                        as="button"
+                      <button
                         type="button"
                         onClick={handleBypassGame}
-                        color="#FBBF24"
-                        speed="3s"
-                        className="cursor-pointer active:scale-95 transition-transform shadow-2xl"
-                        innerClassName="h-14 px-7 bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black text-sm flex items-center gap-2 border-none"
+                        className="group flex items-center gap-2 h-11 px-5 rounded-2xl bg-white/[0.06] hover:bg-amber-500/15 border border-white/10 hover:border-amber-400/40 text-white/80 hover:text-amber-300 font-bold text-xs transition-all cursor-pointer shadow-lg active:scale-95 backdrop-blur-xl"
                       >
-                        <Zap size={18} fill="black" />
+                        <Zap size={15} className="group-hover:scale-110 transition-transform" />
                         <span>Start Now</span>
-                      </StarBorder>
+                      </button>
                     </div>
                   ) : (
-                    <StarBorder
-                      as="button"
+                    <button
                       type="button"
                       onClick={() => handleStartGame(false)}
                       disabled={!players || players.length === 0}
-                      color="#10B981"
-                      speed="3s"
-                      className={`shadow-2xl transition-all ${
+                      className={`group flex items-center gap-2.5 h-12 px-6 rounded-2xl bg-white/[0.06] border border-white/10 font-bold text-sm transition-all shadow-lg backdrop-blur-xl ${
                         !players || players.length === 0
-                          ? 'opacity-40 cursor-not-allowed'
-                          : 'cursor-pointer active:scale-95 hover:shadow-[0_0_30px_rgba(16,185,129,0.4)]'
+                          ? 'opacity-35 cursor-not-allowed text-white/50'
+                          : 'hover:bg-emerald-500/15 hover:border-emerald-500/40 text-white/85 hover:text-emerald-300 cursor-pointer active:scale-95'
                       }`}
-                      innerClassName="h-14 px-9 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black font-black text-base flex items-center gap-2.5 border-none"
                     >
-                      <Play size={20} fill="black" />
+                      <Play size={16} className="text-emerald-400 group-hover:translate-x-0.5 transition-transform" />
                       <span>Start Quiz</span>
-                    </StarBorder>
+                    </button>
                   )}
                 </div>
               </div>
@@ -1293,90 +1352,483 @@ export default function App() {
 
       {/* Top Navbar */}
       <header className="relative z-10 h-16 flex items-center justify-between px-6 sm:px-8 bg-[#121214]/85 backdrop-blur-2xl border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-black shadow-md shadow-emerald-500/30">
-            <Presentation size={18} strokeWidth={2} />
-          </div>
-          <span className="text-lg font-black tracking-tight text-white flex items-center gap-1.5">
-            <ShinyText text="ZYNC" speed={3} />
-            <span className="text-xs font-mono font-bold tracking-widest uppercase px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-              Presenter
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-black shadow-md shadow-emerald-500/30">
+              <Presentation size={18} strokeWidth={2} />
+            </div>
+            <span className="text-lg font-black tracking-tight text-white flex items-center gap-1.5">
+              <ShinyText text="ZYNC" speed={3} />
+              <span className="text-xs font-mono font-bold tracking-widest uppercase px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Presenter
+              </span>
             </span>
-          </span>
+          </div>
+
+          {/* Module Switcher: Present | History */}
+          <div className="flex bg-white/[0.05] p-1 rounded-2xl border border-white/10">
+            <button
+              type="button"
+              onClick={() => {
+                setDashboardTab('present');
+                setSelectedReport(null);
+              }}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                dashboardTab === 'present'
+                  ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-black shadow-md font-black'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <Play size={13} />
+              <span>Present</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDashboardTab('history');
+                setSelectedReport(null);
+              }}
+              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                dashboardTab === 'history'
+                  ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-black shadow-md font-black'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <History size={13} />
+              <span>History</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Content: Quizzes Roster */}
-      <main className="flex-1 p-6 sm:p-8 max-w-6xl w-full mx-auto space-y-6 z-10">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">Quizzes</h1>
-            <p className="text-xs sm:text-sm text-white/50 font-medium">Launch live classroom quiz games with custom countdowns</p>
-          </div>
-        </div>
+      {/* Main Content: Present vs History */}
+      <main className="flex-1 p-6 sm:p-8 max-w-6xl w-full mx-auto space-y-6 z-10 overflow-y-auto">
+        {dashboardTab === 'present' ? (
+          <>
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">Present Quizzes</h1>
+                <p className="text-xs sm:text-sm text-white/50 font-medium">
+                  Launch live classroom quiz games with automated universal timers
+                </p>
+              </div>
+            </div>
 
-        {/* Quizzes Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {quizzes.length > 0 ? (
-            quizzes.map((q) => (
-              <div
-                key={q._id}
-                className="bg-white/[0.03] backdrop-blur-2xl rounded-3xl p-6 border border-white/10 hover:border-emerald-500/40 transition shadow-2xl flex flex-col justify-between group space-y-5"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      {q.categoryId?.name || 'General'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => handleOpenEditQuiz(q)}
-                        className="p-1.5 text-neutral-500 hover:text-white transition rounded-lg hover:bg-white/10"
-                        title="Edit Quiz"
-                      >
-                        <Edit size={14} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteQuiz(q._id)}
-                        className="p-1.5 text-neutral-500 hover:text-rose-400 transition rounded-lg hover:bg-rose-500/10"
-                        title="Delete Quiz"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+            {/* Quizzes Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {quizzes.length > 0 ? (
+                quizzes.map((q) => (
+                  <div
+                    key={q._id}
+                    className="bg-white/[0.03] backdrop-blur-2xl rounded-3xl p-6 border border-white/10 hover:border-emerald-500/40 transition shadow-2xl flex flex-col justify-between group space-y-5"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          {q.categoryId?.name || 'General'}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() => handleOpenEditQuiz(q)}
+                            className="p-1.5 text-neutral-500 hover:text-white transition rounded-lg hover:bg-white/10"
+                            title="Edit Quiz Settings"
+                          >
+                            <Edit size={14} />
+                          </button>
+                          <button
+                            onClick={() => handleDeleteQuiz(q._id)}
+                            className="p-1.5 text-neutral-500 hover:text-rose-400 transition rounded-lg hover:bg-rose-500/10"
+                            title="Delete Quiz"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-bold text-white group-hover:text-emerald-300 transition line-clamp-1">
+                        {q.title}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400 font-mono">
+                        <span className="flex items-center gap-1">
+                          <Clock size={13} />
+                          <span>{q.questions?.length || 0} Qs</span>
+                        </span>
+                        <span className="flex items-center gap-1 text-emerald-300/90">
+                          <Timer size={13} />
+                          <span>{q.lobbyCountdown ?? 5}s start</span>
+                        </span>
+                        <span>{q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20}s / Q</span>
+                        <span>{q.resultsDuration ?? 6}s res</span>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleHostQuiz(q._id)}
+                      className="w-full h-12 bg-white/[0.06] hover:bg-emerald-500 hover:text-black border border-white/10 hover:border-emerald-500 text-white font-extrabold rounded-2xl transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-sm shadow-lg shadow-black/40"
+                    >
+                      <Play size={16} />
+                      <span>Launch Arena</span>
+                    </button>
                   </div>
-                  <h3 className="text-lg font-bold text-white group-hover:text-emerald-300 transition line-clamp-1">
-                    {q.title}
-                  </h3>
-                  <div className="flex items-center gap-4 text-xs text-neutral-400 font-mono">
-                    <span className="flex items-center gap-1">
-                      <Clock size={14} />
-                      <span>{q.questions?.length || 0} questions</span>
+                ))
+              ) : (
+                <div className="col-span-full py-16 text-center text-neutral-500 space-y-3">
+                  <Presentation size={36} className="mx-auto text-neutral-600" />
+                  <p className="text-sm">No quizzes found. Create quizzes in the Creator module to present them here.</p>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          /* TAB 2: PRESENTER HISTORY & SESSION ANALYTICS */
+          <div className="space-y-6">
+            {!selectedReport ? (
+              <>
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">Quiz History</h1>
+                    <p className="text-xs sm:text-sm text-white/50 font-medium">
+                      Inspect past sessions, joined participants, per-question answer picks, unanswered counts, and final standings
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={loadHistory}
+                    className="h-10 px-4 rounded-2xl bg-white/[0.06] hover:bg-white/10 border border-white/10 text-xs font-bold text-white/80 hover:text-white transition cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
+
+                {historyLoading || reportLoading ? (
+                  <div className="py-20 flex flex-col items-center justify-center gap-3 text-white/60">
+                    <div className="w-6 h-6 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+                    <span className="text-xs font-mono">
+                      {reportLoading ? 'Loading detailed quiz report...' : 'Loading quiz history...'}
                     </span>
-                    <span className="flex items-center gap-1">
-                      <Timer size={14} />
-                      <span>{q.lobbyCountdown !== undefined ? q.lobbyCountdown : 5}s countdown</span>
-                    </span>
+                  </div>
+                ) : historySessions.length === 0 ? (
+                  <div className="py-20 text-center bg-white/[0.03] border border-white/10 rounded-3xl space-y-3">
+                    <History size={38} className="mx-auto text-neutral-600" />
+                    <h3 className="text-base font-bold text-white">No Quiz Sessions Yet</h3>
+                    <p className="text-xs text-neutral-400 max-w-md mx-auto">
+                      Host a quiz in the Present tab and completed or live sessions will appear here with full analytics.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {historySessions.map((item) => (
+                      <div
+                        key={item._id}
+                        className="bg-white/[0.04] backdrop-blur-2xl rounded-3xl p-6 border border-white/10 hover:border-emerald-500/40 transition shadow-2xl flex flex-col justify-between gap-4"
+                      >
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-full bg-white/[0.08] text-white/85">
+                              PIN {item.pin}
+                            </span>
+                            <span className={`text-[11px] font-bold uppercase px-2.5 py-1 rounded-full border ${
+                              item.status === 'ended'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                            }`}>
+                              {item.status}
+                            </span>
+                          </div>
+
+                          <div>
+                            <h3 className="text-xl font-bold text-white line-clamp-1">{item.quizTitle}</h3>
+                            <p className="text-xs text-neutral-400 mt-0.5">
+                              {new Date(item.endedAt || item.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 pt-1">
+                            <div className="p-2.5 rounded-2xl bg-black/40 border border-white/5 text-center">
+                              <div className="text-[10px] font-mono uppercase text-neutral-400">Joined</div>
+                              <div className="text-base font-bold tabular-nums text-white mt-0.5">{item.participantCount}</div>
+                            </div>
+                            <div className="p-2.5 rounded-2xl bg-black/40 border border-white/5 text-center">
+                              <div className="text-[10px] font-mono uppercase text-neutral-400">Questions</div>
+                              <div className="text-base font-bold tabular-nums text-white mt-0.5">{item.totalQuestions}</div>
+                            </div>
+                            <div className="p-2.5 rounded-2xl bg-black/40 border border-white/5 text-center">
+                              <div className="text-[10px] font-mono uppercase text-neutral-400">Accuracy</div>
+                              <div className="text-base font-bold tabular-nums text-emerald-400 mt-0.5">{item.accuracyRate}%</div>
+                            </div>
+                          </div>
+
+                          {item.winner && (
+                            <div className="flex items-center justify-between px-3.5 py-2 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-xs">
+                              <span className="flex items-center gap-1.5 font-semibold text-amber-300">
+                                <Crown size={14} />
+                                <span>Winner: {item.winner.nickname}</span>
+                              </span>
+                              <span className="font-bold tabular-nums text-white">{item.winner.score} pts</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => loadSessionReport(item._id)}
+                          className="w-full h-11 rounded-2xl bg-white/[0.06] hover:bg-emerald-500/15 border border-white/10 hover:border-emerald-500/40 text-white/90 hover:text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition cursor-pointer active:scale-95"
+                        >
+                          <BarChart3 size={15} />
+                          <span>View Detailed Stats</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              /* DETAILED SESSION REPORT DRILL-DOWN */
+              <div className="space-y-6 pb-8">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReport(null)}
+                      className="w-10 h-10 rounded-2xl bg-white/[0.06] hover:bg-white/15 border border-white/10 flex items-center justify-center text-white transition cursor-pointer active:scale-95 shrink-0"
+                    >
+                      <ArrowLeft size={18} />
+                    </button>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                          {selectedReport.session.quizTitle}
+                        </h1>
+                        <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-white/10 text-white/80">
+                          PIN {selectedReport.session.pin}
+                        </span>
+                      </div>
+                      <p className="text-xs text-white/50 mt-0.5">
+                        Hosted by {selectedReport.session.hostName} &bull; {new Date(selectedReport.session.endedAt || selectedReport.session.createdAt).toLocaleString()} &bull; {selectedReport.session.questionTimeLimit}s / question
+                      </p>
+                    </div>
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleHostQuiz(q._id)}
-                  className="w-full h-12 bg-white/[0.06] hover:bg-emerald-500 hover:text-black border border-white/10 hover:border-emerald-500 text-white font-extrabold rounded-2xl transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer text-sm shadow-lg shadow-black/40"
-                >
-                  <Play size={16} />
-                  <span>Launch Arena</span>
-                </button>
+                {/* Top Summary KPI Cards */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/10">
+                    <div className="text-[11px] font-mono uppercase text-neutral-400">Participants</div>
+                    <div className="text-2xl font-bold tabular-nums text-white mt-1">
+                      {selectedReport.session.totalParticipants}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/10">
+                    <div className="text-[11px] font-mono uppercase text-neutral-400">Questions</div>
+                    <div className="text-2xl font-bold tabular-nums text-white mt-1">
+                      {selectedReport.session.totalQuestions}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/10">
+                    <div className="text-[11px] font-mono uppercase text-neutral-400">Accuracy</div>
+                    <div className="text-2xl font-bold tabular-nums text-[#30D158] mt-1">
+                      {selectedReport.session.overallAccuracy}%
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/10">
+                    <div className="text-[11px] font-mono uppercase text-neutral-400">Avg Speed</div>
+                    <div className="text-2xl font-bold tabular-nums text-sky-400 mt-1">
+                      {(selectedReport.session.avgResponseMs / 1000).toFixed(1)}s
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white/[0.05] border border-white/10">
+                    <div className="text-[11px] font-mono uppercase text-neutral-400">Unanswered</div>
+                    <div className="text-2xl font-bold tabular-nums text-amber-400 mt-1">
+                      {selectedReport.session.totalUnansweredSlots}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Final Standings & Participants */}
+                <div className="bg-white/[0.04] backdrop-blur-2xl rounded-3xl border border-white/10 p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                      <Award size={18} className="text-[#FFD60A]" />
+                      <span>Participants & Final Results</span>
+                    </h2>
+                    <span className="text-xs font-mono text-white/60">
+                      {selectedReport.participants.length} joined
+                    </span>
+                  </div>
+
+                  {selectedReport.participants.length === 0 ? (
+                    <p className="text-sm text-neutral-400 py-4 text-center">No participants joined this session.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-sm">
+                        <thead>
+                          <tr className="border-b border-white/10 text-[11px] font-mono uppercase text-neutral-400">
+                            <th className="py-2.5 px-3">Rank</th>
+                            <th className="py-2.5 px-3">Participant</th>
+                            <th className="py-2.5 px-3 text-right">Score</th>
+                            <th className="py-2.5 px-3 text-center">Correct</th>
+                            <th className="py-2.5 px-3 text-center">Wrong</th>
+                            <th className="py-2.5 px-3 text-center">Unanswered</th>
+                            <th className="py-2.5 px-3 text-right">Accuracy</th>
+                            <th className="py-2.5 px-3 text-right">Avg Speed</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.06]">
+                          {selectedReport.participants.map((p) => (
+                            <tr key={p._id} className="hover:bg-white/[0.03]">
+                              <td className="py-3 px-3 font-bold tabular-nums">
+                                <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs ${
+                                  p.rank === 1 ? 'bg-[#FFD60A] text-black' : p.rank === 2 ? 'bg-slate-200 text-black' : p.rank === 3 ? 'bg-[#FF9F0A] text-black' : 'bg-white/10 text-white/80'
+                                }`}>
+                                  {p.rank}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="flex items-center gap-2.5">
+                                  <CharacterAvatar
+                                    config={p.avatarConfig}
+                                    mode="bust"
+                                    size={30}
+                                    characterRegistry={characterRegistry}
+                                  />
+                                  <span className="font-semibold text-white">{p.nickname}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-right font-bold tabular-nums text-[#30D158]">{p.score} pts</td>
+                              <td className="py-3 px-3 text-center tabular-nums text-emerald-300">{p.correctCount}</td>
+                              <td className="py-3 px-3 text-center tabular-nums text-rose-300">{p.wrongCount}</td>
+                              <td className="py-3 px-3 text-center tabular-nums text-amber-300">{p.unansweredCount}</td>
+                              <td className="py-3 px-3 text-right tabular-nums text-white/85">{p.accuracy}%</td>
+                              <td className="py-3 px-3 text-right tabular-nums text-white/60">
+                                {p.avgTimeMs > 0 ? `${(p.avgTimeMs / 1000).toFixed(2)}s` : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Per-Question Answer Breakdown */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-white flex items-center gap-2">
+                      <HelpCircle size={18} className="text-emerald-400" />
+                      <span>Per-Question Stats & Option Choices</span>
+                    </h2>
+                  </div>
+
+                  {selectedReport.questionStats.map((qs) => (
+                    <div
+                      key={qs.questionIndex}
+                      className="bg-white/[0.04] backdrop-blur-2xl rounded-3xl border border-white/10 p-6 space-y-4"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-mono font-bold uppercase text-emerald-400">
+                              Question {qs.questionNumber}
+                            </span>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] font-bold">
+                              Correct: {qs.correctLetter}
+                            </span>
+                          </div>
+                          <h3 className="text-base sm:text-lg font-bold text-white">{qs.text}</h3>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs font-semibold tabular-nums">
+                          <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+                            Answered: {qs.answeredCount}/{selectedReport.session.totalParticipants}
+                          </span>
+                          <span className={`px-3 py-1 rounded-full border ${
+                            qs.unansweredCount > 0
+                              ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                              : 'bg-white/5 border-white/10 text-white/60'
+                          }`}>
+                            Unanswered: {qs.unansweredCount}
+                          </span>
+                          <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-white/75">
+                            Accuracy: {qs.accuracyRate}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* 2x2 A/B/C/D Option Selection Breakdown */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {qs.options.map((opt) => {
+                          const colors = ['#FF453A', '#0A84FF', '#FF9F0A', '#30D158'];
+                          const hex = colors[opt.index] || '#5E5CE6';
+                          return (
+                            <div
+                              key={opt.index}
+                              className={`p-4 rounded-2xl border space-y-2 ${
+                                opt.isCorrect
+                                  ? 'bg-[#30D158]/12 border-[#30D158]/50'
+                                  : 'bg-white/[0.03] border-white/[0.08]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold text-white shrink-0"
+                                    style={{ backgroundColor: opt.isCorrect ? '#30D158' : hex }}
+                                  >
+                                    {opt.letter}
+                                  </span>
+                                  <span className="text-sm font-semibold text-white truncate">{opt.text}</span>
+                                  {opt.isCorrect && <Check size={14} className="text-[#30D158] shrink-0 stroke-[3]" />}
+                                </div>
+                                <span className="text-xs font-bold tabular-nums text-white/85 shrink-0">
+                                  {opt.count} ({opt.percentage}%)
+                                </span>
+                              </div>
+
+                              <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{
+                                    width: `${opt.percentage}%`,
+                                    backgroundColor: opt.isCorrect ? '#30D158' : hex
+                                  }}
+                                />
+                              </div>
+
+                              {opt.chosenBy.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {opt.chosenBy.map((u, i) => (
+                                    <span
+                                      key={i}
+                                      className="text-[11px] px-2 py-0.5 rounded-full bg-black/40 border border-white/10 text-white/80"
+                                    >
+                                      {u.nickname}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {qs.unansweredBy && qs.unansweredBy.length > 0 && (
+                        <div className="px-4 py-2.5 rounded-2xl bg-amber-500/10 border border-amber-400/25 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-bold text-amber-300">Did not answer ({qs.unansweredBy.length}):</span>
+                          {qs.unansweredBy.map((name, i) => (
+                            <span key={i} className="px-2 py-0.5 rounded-full bg-black/40 text-amber-200 border border-amber-400/20">
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
-            ))
-          ) : (
-            <div className="col-span-full py-16 text-center text-neutral-500 space-y-3">
-              <Presentation size={36} className="mx-auto text-neutral-600" />
-              <p className="text-sm">No quizzes found. Create quizzes in the Creator module to present them here.</p>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </main>
 
       {/* Modal: Create Quiz */}
@@ -1406,31 +1858,53 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Category</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl bg-[#1e1e24] border border-white/10 text-white focus:outline-none focus:border-emerald-400"
-                  >
-                    {categories.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-mono uppercase text-neutral-400">Category</label>
+                <select
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  className="w-full h-12 px-4 rounded-xl bg-[#1e1e24] border border-white/10 text-white focus:outline-none focus:border-emerald-400"
+                >
+                  {categories.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Lobby Countdown (s)</label>
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Start (s)</label>
                   <input
                     type="number"
-                    min="3"
+                    min="0"
                     max="60"
                     value={newLobbyCountdown}
                     onChange={(e) => setNewLobbyCountdown(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-emerald-400"
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Question (s)</label>
+                  <input
+                    type="number"
+                    min="5"
+                    max="120"
+                    value={newQuestionTime}
+                    onChange={(e) => setNewQuestionTime(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Results (s)</label>
+                  <input
+                    type="number"
+                    min="2"
+                    max="60"
+                    value={newResultsDuration}
+                    onChange={(e) => setNewResultsDuration(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>
@@ -1481,31 +1955,53 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Category</label>
-                  <select
-                    value={editCategory}
-                    onChange={(e) => setEditCategory(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl bg-[#1e1e24] border border-white/10 text-white focus:outline-none focus:border-emerald-400"
-                  >
-                    {categories.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-mono uppercase text-neutral-400">Category</label>
+                <select
+                  value={editCategory}
+                  onChange={(e) => setEditCategory(e.target.value)}
+                  className="w-full h-12 px-4 rounded-xl bg-[#1e1e24] border border-white/10 text-white focus:outline-none focus:border-emerald-400"
+                >
+                  {categories.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
+              <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Lobby Countdown (s)</label>
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Start (s)</label>
                   <input
                     type="number"
-                    min="3"
+                    min="0"
                     max="60"
                     value={editLobbyCountdown}
                     onChange={(e) => setEditLobbyCountdown(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-emerald-400"
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Question (s)</label>
+                  <input
+                    type="number"
+                    min="5"
+                    max="120"
+                    value={editQuestionTime}
+                    onChange={(e) => setEditQuestionTime(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-mono uppercase text-neutral-400">Results (s)</label>
+                  <input
+                    type="number"
+                    min="2"
+                    max="60"
+                    value={editResultsDuration}
+                    onChange={(e) => setEditResultsDuration(e.target.value)}
+                    className="w-full h-11 px-3 rounded-xl bg-white/5 border border-white/10 text-white font-mono focus:outline-none focus:border-emerald-400"
                   />
                 </div>
               </div>

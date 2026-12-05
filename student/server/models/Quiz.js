@@ -36,6 +36,18 @@ const quizSchema = new mongoose.Schema({
     required: true
   },
   questions: [quizQuestionSchema],
+  lobbyCountdown: {
+    type: Number,
+    default: 5
+  },
+  questionTimeLimit: {
+    type: Number,
+    default: 20
+  },
+  resultsDuration: {
+    type: Number,
+    default: 6
+  },
   lastEditedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

@@ -1574,46 +1574,29 @@ export default function App() {
           </div>
         </main>
 
-        {/* Bottom Status / Timer Bar */}
-        <footer className="w-full flex flex-col items-center justify-center pb-2 z-20 max-w-md mx-auto text-center">
-          <AnimatePresence mode="wait">
-            {!isCountdown ? (
-              <motion.div
-                key="waiting-host"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="h-14 px-6 rounded-2xl bg-white/[0.04] backdrop-blur-2xl border border-white/10 shadow-2xl inline-flex items-center gap-3"
-              >
-                <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 relative flex items-center justify-center">
-                  <span className="absolute w-4 h-4 rounded-full bg-emerald-400/40 animate-ping" />
-                </div>
-                <span className="text-xs sm:text-sm font-bold text-white/80">
-                  Waiting for host to start...
+        {/* Bottom Countdown Bar (Shown Only During Countdown) */}
+        {isCountdown && (
+          <footer className="w-full flex flex-col items-center justify-center pb-2 z-20 max-w-md mx-auto text-center">
+            <motion.div
+              key="countdown-running"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="flex flex-col items-center gap-2 px-8 py-3.5 rounded-3xl bg-white/[0.04] backdrop-blur-2xl border-2 border-sky-400/40 shadow-[0_0_35px_rgba(56,189,248,0.25)]"
+            >
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-widest text-sky-300">
+                <Timer size={16} className="animate-pulse text-sky-400" />
+                <span>Quiz starts in</span>
+              </div>
+              <div className="flex items-center justify-center">
+                <span className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-sky-200 to-indigo-200 font-mono tracking-tight animate-bounce">
+                  {countdownRemaining}
                 </span>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="countdown-running"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                className="flex flex-col items-center gap-2 px-8 py-3.5 rounded-3xl bg-white/[0.04] backdrop-blur-2xl border-2 border-sky-400/40 shadow-[0_0_35px_rgba(56,189,248,0.25)]"
-              >
-                <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-widest text-sky-300">
-                  <Timer size={16} className="animate-pulse text-sky-400" />
-                  <span>Quiz starts in</span>
-                </div>
-                <div className="flex items-center justify-center">
-                  <span className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-sky-200 to-indigo-200 font-mono tracking-tight animate-bounce">
-                    {countdownRemaining}
-                  </span>
-                  <span className="text-lg font-bold text-sky-300 ml-1">s</span>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </footer>
+                <span className="text-lg font-bold text-sky-300 ml-1">s</span>
+              </div>
+            </motion.div>
+          </footer>
+        )}
       </div>
     );
   }
@@ -1705,24 +1688,8 @@ export default function App() {
           </div>
         </div>
 
-        <div className="relative z-10 my-auto text-center py-2">
-          {hasAnswered ? (
-            <div className="inline-flex flex-col items-center gap-1.5 px-6 py-4 rounded-[24px] bg-white/[0.06] backdrop-blur-2xl border border-white/15 shadow-2xl">
-              <CheckCircle2 size={32} className="text-[#30D158]" />
-              <h3 className="text-base font-bold text-white">
-                Option {selectedOpt?.letter || ''} Locked
-              </h3>
-              <p className="text-xs text-white/55 font-medium">Results appear automatically</p>
-            </div>
-          ) : (
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.06] backdrop-blur-xl border border-white/10 text-xs font-semibold tracking-wide text-white/65">
-              <span>Tap A, B, C, or D on Projector</span>
-            </div>
-          )}
-        </div>
-
         {/* 2x2 iOS A / B / C / D Controller Pad */}
-        <div className="relative z-10 grid grid-cols-2 gap-4 w-full h-[56vh] min-h-[290px]">
+        <div className="relative z-10 grid grid-cols-2 gap-4 w-full flex-1 mt-5 min-h-[300px]">
           {padOptions.map(opt => {
             const isSelected = selectedChoice === opt.index;
             const isDimmed = hasAnswered && !isSelected;
@@ -1759,26 +1726,21 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // SCREEN 5 & 6: POST-QUESTION STATS & ANIMATED LEADERBOARD
+  // SCREEN 5: NEXT QUESTION TIMER ONLY (RESULTS SHOWN ON PRESENTER SCREEN)
   // ---------------------------------------------------------------------------
   if (gameState && gameState.status === 'results') {
-    const isCorrect = gameState.correct;
-    const pointsEarned = gameState.pointsEarned || 0;
-    const optionCounts = gameState.optionCounts || [0, 0, 0, 0];
-    const totalAnswers = gameState.totalAnswers || optionCounts.reduce((a, b) => a + b, 0) || 1;
-    const correctIndex = gameState.correctIndex !== undefined ? gameState.correctIndex : 0;
-    const leaderboard = gameState.leaderboard || [];
-
     const syncedNowMs = liveTickNow + serverOffsetRef.current;
     const rDuration = Number(gameState.resultsDuration || 6);
     const rElapsed = gameState.resultsStartedAt
       ? Math.max(0, (syncedNowMs - new Date(gameState.resultsStartedAt).getTime()) / 1000)
       : Math.max(0, rDuration - (gameState.resultsTimeRemaining ?? rDuration));
-    const resultsSecondsLeft = Math.max(0, Math.ceil(rDuration - rElapsed));
+    const rRemainingExact = Math.max(0, rDuration - rElapsed);
+    const resultsSecondsLeft = Math.ceil(rRemainingExact);
+    const rPct = Math.max(0, Math.min(100, (rRemainingExact / rDuration) * 100));
     const isLastQuestion = (gameState.currentIndex + 1) >= (gameState.totalQuestions || 1);
 
     return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
+      <div className="h-screen w-full bg-black text-white flex flex-col items-center justify-center p-6 max-w-xl mx-auto relative overflow-hidden select-none">
         {/* Background Atmosphere */}
         <Squares
           direction="diagonal"
@@ -1789,174 +1751,30 @@ export default function App() {
         />
 
         {/* Ambient Spotlight */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-emerald-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
 
-        {/* Result Banner */}
-        <header className="relative z-10 text-center pt-1 pb-3">
-          <div
-            className={`p-5 rounded-[28px] border shadow-2xl backdrop-blur-2xl flex flex-col items-center ${
-              isCorrect
-                ? 'bg-[#30D158]/15 border-[#30D158]/40 shadow-[#30D158]/20'
-                : 'bg-[#FF453A]/15 border-[#FF453A]/40 shadow-[#FF453A]/20'
-            }`}
-          >
-            {isCorrect ? (
-              <>
-                <CheckCircle2 size={36} className="text-[#30D158] mb-1" />
-                <h2 className="text-2xl font-bold text-[#30D158]">Correct</h2>
-                <span className="text-sm font-semibold text-white mt-0.5 tabular-nums">+{pointsEarned} pts</span>
-              </>
-            ) : (
-              <>
-                <XCircle size={36} className="text-[#FF453A] mb-1" />
-                <h2 className="text-2xl font-bold text-[#FF453A]">Incorrect</h2>
-                <span className="text-sm text-white/55 mt-0.5 tabular-nums">+0 pts</span>
-              </>
-            )}
+        {/* Clean iOS Synced Next-Question Timer Card */}
+        <div className="relative z-10 w-full max-w-sm rounded-[32px] bg-white/[0.06] backdrop-blur-3xl border border-white/[0.15] p-8 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_rgba(0,0,0,0.55)] space-y-4">
+          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/55">
+            Question {gameState.currentIndex + 1} of {gameState.totalQuestions}
+          </div>
 
-            <div className="mt-3 flex items-center gap-3 text-xs font-semibold px-4 py-1.5 rounded-full bg-white/[0.07] border border-white/10 text-white/80">
-              <span className="tabular-nums font-bold text-white">{gameState.score || 0} pts</span>
-              <span>&bull;</span>
-              <span className="flex items-center gap-1 tabular-nums">
-                Rank #{gameState.playerRank || 1}
-                {gameState.rankDelta > 0 ? (
-                  <span className="text-[#30D158] font-bold flex items-center">
-                    <TrendingUp size={12} /> +{gameState.rankDelta}
-                  </span>
-                ) : gameState.rankDelta < 0 ? (
-                  <span className="text-[#FF453A] font-bold flex items-center">
-                    <TrendingDown size={12} /> {gameState.rankDelta}
-                  </span>
-                ) : (
-                  <span className="text-neutral-400 flex items-center">
-                    <Minus size={12} />
-                  </span>
-                )}
-              </span>
+          <div className="space-y-1">
+            <div className="text-sm font-medium text-white/75">
+              {isLastQuestion ? 'Final results in' : 'Next question in'}
+            </div>
+            <div className="text-6xl font-bold tabular-nums text-[#30D158] tracking-tight leading-none">
+              {resultsSecondsLeft}s
             </div>
           </div>
-        </header>
 
-        {/* Tab Toggle */}
-        <div className="relative z-10 flex items-center justify-center gap-2 mb-3">
-          <button
-            type="button"
-            onClick={() => setResultsActiveTab('stats')}
-            className={`h-11 px-6 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-              resultsActiveTab === 'stats'
-                ? 'bg-white text-black shadow-lg font-black'
-                : 'bg-white/[0.06] text-neutral-400 hover:text-white border border-white/10'
-            }`}
-          >
-            Stats
-          </button>
-          <button
-            type="button"
-            onClick={() => setResultsActiveTab('leaderboard')}
-            className={`h-11 px-6 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-              resultsActiveTab === 'leaderboard'
-                ? 'bg-white text-black shadow-lg font-black'
-                : 'bg-white/[0.06] text-neutral-400 hover:text-white border border-white/10'
-            }`}
-          >
-            Ranks
-          </button>
+          <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
+            <div
+              className="h-full rounded-full bg-[#30D158] transition-all duration-100 ease-linear"
+              style={{ width: `${rPct}%` }}
+            />
+          </div>
         </div>
-
-        <main className="relative z-10 flex-1 overflow-y-auto mb-2 no-scrollbar">
-          {resultsActiveTab === 'stats' ? (
-            <div className="space-y-3 bg-white/[0.05] backdrop-blur-2xl border border-white/12 p-5 rounded-[26px] shadow-2xl">
-              {PAD_OPTIONS.map(opt => {
-                const count = optionCounts[opt.index] || 0;
-                const percentage = Math.round((count / totalAnswers) * 100);
-                const isThisCorrect = opt.index === correctIndex;
-
-                return (
-                  <div key={opt.index} className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between text-xs font-semibold">
-                      <div className="flex items-center gap-2.5">
-                        <span className={`w-6 h-6 rounded-lg ${opt.color} flex items-center justify-center text-white font-bold text-xs shadow-sm`}>
-                          {opt.letter}
-                        </span>
-                        <span className="text-white font-semibold">{opt.name}</span>
-                        {isThisCorrect && (
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 flex items-center gap-1">
-                            <Check size={11} className="stroke-[3]" /> Correct
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-white/65 tabular-nums text-xs font-bold">
-                        {count} ({percentage}%)
-                      </span>
-                    </div>
-
-                    <div className="w-full h-3 bg-white/[0.06] rounded-xl overflow-hidden p-0.5 border border-white/5">
-                      <div
-                        className={`h-full rounded-lg transition-all duration-500 ${opt.color} shadow-md`}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {leaderboard.map((item, idx) => {
-                const isMe = item.nickname === session.nickname;
-                return (
-                  <motion.div
-                    key={item._id}
-                    layout
-                    className={`p-3.5 rounded-2xl border flex items-center justify-between transition-all backdrop-blur-xl ${
-                      isMe
-                        ? 'bg-indigo-500/20 border-indigo-500/50 shadow-lg shadow-indigo-500/20'
-                        : 'bg-white/[0.04] border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className={`w-7 h-7 rounded-xl flex items-center justify-center tabular-nums font-bold text-xs ${
-                        idx === 0 ? 'bg-[#FFD60A] text-black' : idx === 1 ? 'bg-slate-200 text-black' : idx === 2 ? 'bg-[#FF9F0A] text-black' : 'bg-white/[0.08] text-neutral-300'
-                      }`}>
-                        {idx + 1}
-                      </span>
-                      <CharacterAvatar
-                        config={item.avatarConfig || avatarConfig}
-                        mode="bust"
-                        size={36}
-                        animate="none"
-                      />
-                      <div>
-                        <span className="text-sm font-bold text-white block">{item.nickname}</span>
-                        <span className="text-xs text-white/55 tabular-nums font-semibold">{item.score} pts</span>
-                      </div>
-                    </div>
-
-                    <div className="text-xs font-bold tabular-nums">
-                      {item.delta > 0 ? (
-                        <span className="text-[#30D158] flex items-center gap-0.5 font-bold">
-                          <TrendingUp size={13} /> +{item.delta}
-                        </span>
-                      ) : item.delta < 0 ? (
-                        <span className="text-[#FF453A] flex items-center gap-0.5 font-bold">
-                          <TrendingDown size={13} /> {item.delta}
-                        </span>
-                      ) : (
-                        <span className="text-neutral-500">
-                          <Minus size={13} />
-                        </span>
-                      )}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
-          )}
-        </main>
-
-        <footer className="relative z-10 text-center text-xs font-semibold text-white/60 py-1.5 tabular-nums">
-          {isLastQuestion ? 'Final podium in' : 'Next question in'} <span className="text-[#30D158] font-bold">{resultsSecondsLeft}s</span>
-        </footer>
       </div>
     );
   }

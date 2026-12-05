@@ -23,6 +23,10 @@ const Answer = require('../models/Answer');
 const Comment = require('../models/Comment');
 const Confused = require('../models/Confused');
 const ModerationLog = require('../models/ModerationLog');
+const {
+  buildQuizHistorySummaries,
+  buildQuizSessionReport
+} = require('../../../sessionReport');
 
 const { requireDb, requireAuth, requireAdmin } = require('../middleware/auth');
 
@@ -506,7 +510,7 @@ router.delete('/slides/:id', async (req, res) => {
 });
 
 // ==========================================
-// 5. GAMES
+// 5. GAMES & PRESENTER QUIZ HISTORY
 // ==========================================
 router.get('/games', async (req, res) => {
   try {
@@ -515,26 +519,11 @@ router.get('/games', async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    const gameIds = games.map((g) => g._id);
-    const playerCounts = await Player.aggregate([
-      { $match: { gameId: { $in: gameIds } } },
-      { $group: { _id: '$gameId', count: { $sum: 1 } } }
-    ]);
-    const countMap = {};
-    playerCounts.forEach((item) => {
-      countMap[item._id.toString()] = item.count;
-    });
-
-    const formatted = games.map((g) => ({
-      _id: g._id,
-      type: g.type,
-      pin: g.pin,
-      status: g.status,
-      hostName: g.hostId ? (g.hostId.username || g.hostId.name) : 'Unknown',
-      currentIndex: g.currentIndex,
-      playerCount: countMap[g._id.toString()] || 0,
-      createdAt: g.createdAt,
-      endedAt: g.endedAt
+    const summaries = await buildQuizHistorySummaries(games, { Quiz, Player, Answer });
+    const formatted = summaries.map((s) => ({
+      ...s,
+      refTitle: s.quizTitle,
+      playerCount: s.participantCount
     }));
 
     res.json(formatted);
@@ -569,13 +558,18 @@ router.get('/games/:id', async (req, res) => {
       .sort({ score: -1, joinedAt: 1 })
       .lean();
 
+    const report = game.type === 'quiz'
+      ? await buildQuizSessionReport(game, { Quiz, Player, Answer })
+      : null;
+
     res.json({
       game: {
         ...game,
         refTitle,
         hostName: game.hostId ? (game.hostId.username || game.hostId.name) : 'Unknown'
       },
-      players
+      players,
+      report
     });
   } catch (err) {
     console.error('Game detail error:', err);

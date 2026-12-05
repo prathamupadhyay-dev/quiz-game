@@ -294,7 +294,7 @@ app.get('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
 // Create Quiz (enforcing guardrails)
 app.post('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
   try {
-    const { title, categoryId, questions, lobbyCountdown } = req.body;
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
     if (!title || !title.trim()) {
       return res.status(400).json({ error: 'Quiz title is required' });
     }
@@ -314,14 +314,27 @@ app.post('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
       });
     }
 
+    const rawQTime = questionTimeLimit !== undefined ? Number(questionTimeLimit) : Number(questions[0]?.timeLimit || 20);
+    if (Number.isNaN(rawQTime) || rawQTime < 5) {
+      return res.status(400).json({ error: 'Question timer must be at least 5 seconds' });
+    }
+    if (rawQTime > settingsMap.maxQuestionDuration) {
+      return res.status(400).json({
+        error: `Question timer cannot exceed ${settingsMap.maxQuestionDuration}s`
+      });
+    }
+
+    const universalQuestionTime = Math.min(rawQTime, settingsMap.maxQuestionDuration);
+    const startCountdown = lobbyCountdown !== undefined && lobbyCountdown !== null
+      ? Math.max(0, Math.min(60, Number(lobbyCountdown)))
+      : 5;
+    const resDuration = resultsDuration !== undefined && resultsDuration !== null
+      ? Math.max(2, Math.min(60, Number(resultsDuration)))
+      : 6;
+
     for (const q of questions) {
       if (!q.text || !Array.isArray(q.options) || q.options.length < 2) {
         return res.status(400).json({ error: 'Each question must have text and at least 2 options' });
-      }
-      if (q.timeLimit && q.timeLimit > settingsMap.maxQuestionDuration) {
-        return res.status(400).json({
-          error: `Question duration cannot exceed ${settingsMap.maxQuestionDuration}s`
-        });
       }
     }
 
@@ -335,12 +348,14 @@ app.post('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
       title: title.trim(),
       categoryId: catId,
       ownerId: req.user.userId,
-      lobbyCountdown: lobbyCountdown !== undefined ? lobbyCountdown : 5,
+      lobbyCountdown: startCountdown,
+      questionTimeLimit: universalQuestionTime,
+      resultsDuration: resDuration,
       questions: questions.map((q) => ({
         text: q.text.trim(),
         options: q.options.map((o) => o.trim()),
         correctIndex: q.correctIndex || 0,
-        timeLimit: Math.min(q.timeLimit || 30, settingsMap.maxQuestionDuration)
+        timeLimit: universalQuestionTime
       })),
       lastEditedBy: req.user.userId
     });
@@ -355,19 +370,37 @@ app.post('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
 // Update Quiz
 app.put('/api/creator/quizzes/:id', requireDb, requireAuth, async (req, res) => {
   try {
-    const { title, categoryId, questions, lobbyCountdown } = req.body;
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
     const quiz = await Quiz.findById(req.params.id);
     if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
 
+    const allSettings = await Setting.find().lean();
+    const maxQuestionDuration = allSettings.find((s) => s.key === 'maxQuestionDuration')?.value || 120;
+
     if (title) quiz.title = title.trim();
     if (categoryId) quiz.categoryId = categoryId;
-    if (lobbyCountdown !== undefined) quiz.lobbyCountdown = lobbyCountdown;
+    if (lobbyCountdown !== undefined && lobbyCountdown !== null) {
+      quiz.lobbyCountdown = Math.max(0, Math.min(60, Number(lobbyCountdown)));
+    }
+    if (resultsDuration !== undefined && resultsDuration !== null) {
+      quiz.resultsDuration = Math.max(2, Math.min(60, Number(resultsDuration)));
+    }
+    const universalQuestionTime = questionTimeLimit !== undefined && questionTimeLimit !== null
+      ? Math.max(5, Math.min(maxQuestionDuration, Number(questionTimeLimit)))
+      : (quiz.questionTimeLimit || quiz.questions?.[0]?.timeLimit || 20);
+    quiz.questionTimeLimit = universalQuestionTime;
+
     if (Array.isArray(questions)) {
       quiz.questions = questions.map((q) => ({
         text: q.text.trim(),
         options: q.options.map((o) => o.trim()),
         correctIndex: q.correctIndex || 0,
-        timeLimit: q.timeLimit || 30
+        timeLimit: universalQuestionTime
+      }));
+    } else if (Array.isArray(quiz.questions)) {
+      quiz.questions = quiz.questions.map((q) => ({
+        ...(q.toObject ? q.toObject() : q),
+        timeLimit: universalQuestionTime
       }));
     }
     quiz.lastEditedBy = req.user.userId;

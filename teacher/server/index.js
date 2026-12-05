@@ -17,6 +17,10 @@ const {
   stopWatchingGame,
   subscribeGameEvents
 } = require('../../gameSync');
+const {
+  buildQuizHistorySummaries,
+  buildQuizSessionReport
+} = require('../../sessionReport');
 
 const User = require('./models/User');
 const Quiz = require('./models/Quiz');
@@ -246,18 +250,24 @@ app.get('/api/quizzes', requireDb, requireAuth, async (req, res) => {
 // Create Quiz
 app.post('/api/quizzes', requireDb, requireAuth, requireTeacherRole, async (req, res) => {
   try {
-    const { title, categoryId, questions, lobbyCountdown } = req.body;
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
 
     if (!title || !categoryId || !Array.isArray(questions) || questions.length === 0) {
       return res.status(400).json({ error: 'Title, category, and questions are required' });
     }
 
+    const qTime = Number(questionTimeLimit ?? questions[0]?.timeLimit ?? 20) || 20;
+    const startSec = lobbyCountdown !== undefined && lobbyCountdown !== null ? Math.max(0, Number(lobbyCountdown)) : 5;
+    const resSec = resultsDuration !== undefined && resultsDuration !== null ? Math.max(2, Number(resultsDuration)) : 6;
+
     const quiz = await Quiz.create({
       title: title.trim(),
       categoryId,
       ownerId: req.user.userId,
-      questions,
-      lobbyCountdown: lobbyCountdown !== undefined ? Number(lobbyCountdown) : 5,
+      questions: questions.map((q) => ({ ...q, timeLimit: qTime })),
+      lobbyCountdown: startSec,
+      questionTimeLimit: qTime,
+      resultsDuration: resSec,
       lastEditedBy: req.user.userId
     });
 
@@ -270,18 +280,38 @@ app.post('/api/quizzes', requireDb, requireAuth, requireTeacherRole, async (req,
 // Update / Edit Quiz Settings & Questions
 app.put('/api/quizzes/:id', requireDb, requireAuth, requireTeacherRole, async (req, res) => {
   try {
-    const { title, categoryId, questions, lobbyCountdown } = req.body;
-    const update = { lastEditedBy: req.user.userId, updatedAt: new Date() };
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
+    const existingQuiz = await Quiz.findById(req.params.id);
+    if (!existingQuiz) return res.status(404).json({ error: 'Quiz not found' });
 
-    if (title) update.title = title.trim();
-    if (categoryId) update.categoryId = categoryId;
-    if (Array.isArray(questions)) update.questions = questions;
-    if (lobbyCountdown !== undefined) update.lobbyCountdown = Number(lobbyCountdown);
+    if (title) existingQuiz.title = title.trim();
+    if (categoryId) existingQuiz.categoryId = categoryId;
+    if (lobbyCountdown !== undefined && lobbyCountdown !== null) {
+      existingQuiz.lobbyCountdown = Math.max(0, Number(lobbyCountdown));
+    }
+    if (resultsDuration !== undefined && resultsDuration !== null) {
+      existingQuiz.resultsDuration = Math.max(2, Number(resultsDuration));
+    }
+    if (questionTimeLimit !== undefined && questionTimeLimit !== null) {
+      const qTime = Math.max(5, Number(questionTimeLimit));
+      existingQuiz.questionTimeLimit = qTime;
+      if (Array.isArray(questions)) {
+        existingQuiz.questions = questions.map((q) => ({ ...q, timeLimit: qTime }));
+      } else if (Array.isArray(existingQuiz.questions)) {
+        existingQuiz.questions = existingQuiz.questions.map((q) => ({
+          ...(q.toObject ? q.toObject() : q),
+          timeLimit: qTime
+        }));
+      }
+    } else if (Array.isArray(questions)) {
+      existingQuiz.questions = questions;
+    }
 
-    const quiz = await Quiz.findByIdAndUpdate(req.params.id, update, { new: true });
-    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    existingQuiz.lastEditedBy = req.user.userId;
+    existingQuiz.updatedAt = new Date();
+    await existingQuiz.save();
 
-    res.json(quiz);
+    res.json(existingQuiz);
   } catch (err) {
     res.status(500).json({ error: 'Failed to update quiz' });
   }
@@ -320,19 +350,68 @@ app.post('/api/games/create', requireDb, requireAuth, requireTeacherRole, async 
       if (!existing) exists = false;
     }
 
+    const startCountdown = quiz.lobbyCountdown !== undefined && quiz.lobbyCountdown !== null
+      ? Number(quiz.lobbyCountdown)
+      : 5;
+    const questionTime = Number(quiz.questionTimeLimit || quiz.questions?.[0]?.timeLimit || 20) || 20;
+    const resultsTime = Number(quiz.resultsDuration || 6) || 6;
+
     const game = await Game.create({
       type: 'quiz',
       pin,
       hostId: req.user.userId,
       refId: quiz._id,
       status: 'lobby',
-      countdownDuration: quiz.lobbyCountdown !== undefined ? quiz.lobbyCountdown : 5,
+      countdownDuration: startCountdown,
+      questionTimeLimit: questionTime,
+      resultsDuration: resultsTime,
       currentIndex: -1
     });
 
     res.json({ game, quiz });
   } catch (err) {
     res.status(500).json({ error: 'Failed to create game session' });
+  }
+});
+
+// Presenter Quiz History List
+app.get('/api/games/history', requireDb, requireAuth, requireTeacherRole, async (req, res) => {
+  try {
+    const role = (req.user?.role || '').toLowerCase();
+    const query = (role === 'admin' || role === 'principal')
+      ? { type: 'quiz' }
+      : { type: 'quiz', hostId: req.user.userId };
+
+    const games = await Game.find(query)
+      .populate('hostId', 'username name')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const history = await buildQuizHistorySummaries(games, { Quiz, Player, Answer });
+    res.json({ history });
+  } catch (err) {
+    console.error('Fetch presenter history error:', err);
+    res.status(500).json({ error: 'Failed to load presenter history' });
+  }
+});
+
+// Detailed Quiz Session Report (Participants, Final Standings, Per-Question & Unanswered Stats)
+app.get('/api/games/:id/report', requireDb, requireAuth, requireTeacherRole, async (req, res) => {
+  try {
+    const game = await Game.findById(req.params.id)
+      .populate('hostId', 'username name')
+      .lean();
+
+    if (!game) {
+      return res.status(404).json({ error: 'Game session not found' });
+    }
+
+    const report = await buildQuizSessionReport(game, { Quiz, Player, Answer });
+    res.json(report);
+  } catch (err) {
+    console.error('Fetch game report error:', err);
+    res.status(500).json({ error: 'Failed to load quiz session report' });
   }
 });
 
@@ -457,14 +536,18 @@ app.get('/api/games/:id/host-state', requireDb, requireAuth, async (req, res) =>
       });
     }
 
-    const questionTimeLimit = currentQuestion ? (Number(currentQuestion.timeLimit) || 20) : 20;
+    const questionTimeLimit = Number(
+      game.questionTimeLimit ?? quiz?.questionTimeLimit ?? currentQuestion?.timeLimit ?? 20
+    ) || 20;
     let questionTimeRemaining = null;
     if (game.status === 'question' && game.questionStartedAt) {
       const elapsed = (nowMs - new Date(game.questionStartedAt).getTime()) / 1000;
       questionTimeRemaining = Math.max(0, Math.ceil(questionTimeLimit - elapsed));
     }
 
-    const resultsDuration = Number(game.resultsDuration) || RESULTS_DURATION_SECONDS;
+    const resultsDuration = Number(
+      game.resultsDuration ?? quiz?.resultsDuration ?? RESULTS_DURATION_SECONDS
+    ) || RESULTS_DURATION_SECONDS;
     let resultsTimeRemaining = null;
     if (game.status === 'results' && game.resultsStartedAt) {
       const elapsed = (nowMs - new Date(game.resultsStartedAt).getTime()) / 1000;
@@ -507,6 +590,10 @@ app.get('/api/games/:id/host-state', requireDb, requireAuth, async (req, res) =>
 
     topLeaderboard = fullLeaderboard.slice(0, 5);
 
+    const resolvedCountdownDur = game.countdownDuration !== undefined && game.countdownDuration !== null
+      ? Number(game.countdownDuration)
+      : (quiz?.lobbyCountdown ?? 5);
+
     res.json({
       game,
       serverNow: nowMs,
@@ -514,10 +601,12 @@ app.get('/api/games/:id/host-state', requireDb, requireAuth, async (req, res) =>
         _id: quiz?._id,
         title: quiz?.title,
         totalQuestions: quiz?.questions?.length || 0,
-        lobbyCountdown: quiz?.lobbyCountdown || 5
+        lobbyCountdown: quiz?.lobbyCountdown ?? 5,
+        questionTimeLimit,
+        resultsDuration
       },
       countdownRemaining,
-      countdownDuration: game.countdownDuration || 5,
+      countdownDuration: resolvedCountdownDur,
       questionTimeLimit,
       questionTimeRemaining,
       resultsDuration,
@@ -658,7 +747,10 @@ app.post('/api/games/:id/start', requireDb, requireAuth, async (req, res) => {
     const quiz = await Quiz.findById(game.refId);
 
     const { bypass } = req.body || {};
-    const countdownSec = quiz?.lobbyCountdown !== undefined ? quiz.lobbyCountdown : (game.countdownDuration || 5);
+    const rawCd = game.countdownDuration !== undefined && game.countdownDuration !== null
+      ? game.countdownDuration
+      : quiz?.lobbyCountdown;
+    const countdownSec = rawCd !== undefined && rawCd !== null ? Number(rawCd) : 5;
 
     if (bypass || countdownSec <= 0) {
       game.status = 'question';
@@ -717,7 +809,7 @@ app.post('/api/games/:id/reveal', requireDb, requireAuth, async (req, res) => {
 
     game.status = 'results';
     game.resultsStartedAt = new Date();
-    game.resultsDuration = RESULTS_DURATION_SECONDS;
+    game.resultsDuration = Number(game.resultsDuration ?? quiz?.resultsDuration ?? RESULTS_DURATION_SECONDS) || RESULTS_DURATION_SECONDS;
     await game.save();
 
     if (game.type === 'quiz') {

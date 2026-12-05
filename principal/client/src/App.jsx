@@ -205,12 +205,13 @@ export default function App() {
   const [quizTitle, setQuizTitle] = useState('');
   const [quizCategory, setQuizCategory] = useState('');
   const [quizLobbyCountdown, setQuizLobbyCountdown] = useState(5);
+  const [quizQuestionTime, setQuizQuestionTime] = useState(20);
+  const [quizResultsDuration, setQuizResultsDuration] = useState(6);
   const [questions, setQuestions] = useState([
     {
       text: '',
       options: ['', '', '', ''],
-      correctIndex: 0,
-      timeLimit: 30
+      correctIndex: 0
     }
   ]);
 
@@ -416,12 +417,13 @@ export default function App() {
     setQuizTitle('');
     setQuizCategory('');
     setQuizLobbyCountdown(5);
+    setQuizQuestionTime(Math.min(20, guardrails.maxQuestionDuration || 120));
+    setQuizResultsDuration(6);
     setQuestions([
       {
         text: '',
         options: ['', '', '', ''],
-        correctIndex: 0,
-        timeLimit: Math.min(30, guardrails.maxQuestionDuration || 120)
+        correctIndex: 0
       }
     ]);
     setShowQuizModal(true);
@@ -432,15 +434,16 @@ export default function App() {
     setQuizTitle(q.title);
     setQuizCategory(q.categoryId?._id || q.categoryId || '');
     setQuizLobbyCountdown(q.lobbyCountdown !== undefined ? q.lobbyCountdown : 5);
+    setQuizQuestionTime(Math.min(q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20, guardrails.maxQuestionDuration || 120));
+    setQuizResultsDuration(q.resultsDuration !== undefined ? q.resultsDuration : 6);
     setQuestions(
       q.questions && q.questions.length > 0
         ? q.questions.map((item) => ({
             text: item.text,
             options: item.options || ['', '', '', ''],
-            correctIndex: item.correctIndex || 0,
-            timeLimit: Math.min(item.timeLimit || 30, guardrails.maxQuestionDuration || 120)
+            correctIndex: item.correctIndex || 0
           }))
-        : [{ text: '', options: ['', '', '', ''], correctIndex: 0, timeLimit: 30 }]
+        : [{ text: '', options: ['', '', '', ''], correctIndex: 0 }]
     );
     setShowQuizModal(true);
   };
@@ -455,8 +458,7 @@ export default function App() {
       {
         text: '',
         options: ['', '', '', ''],
-        correctIndex: 0,
-        timeLimit: Math.min(30, guardrails.maxQuestionDuration || 120)
+        correctIndex: 0
       }
     ]);
   };
@@ -473,6 +475,18 @@ export default function App() {
     e.preventDefault();
     if (!quizTitle.trim()) {
       alert('Quiz title is required');
+      return;
+    }
+
+    const qTime = Number(quizQuestionTime);
+    if (Number.isNaN(qTime) || qTime < 5 || qTime > (guardrails.maxQuestionDuration || 120)) {
+      alert(`Question timer must be between 5s and ${guardrails.maxQuestionDuration || 120}s.`);
+      return;
+    }
+
+    const resSec = Number(quizResultsDuration);
+    if (Number.isNaN(resSec) || resSec < 2 || resSec > 60) {
+      alert('Results display timer must be between 2s and 60s.');
       return;
     }
 
@@ -502,8 +516,13 @@ export default function App() {
         body: JSON.stringify({
           title: quizTitle.trim(),
           categoryId: quizCategory || undefined,
-          lobbyCountdown: Number(quizLobbyCountdown) || 5,
-          questions
+          lobbyCountdown: quizLobbyCountdown === '' ? 5 : Number(quizLobbyCountdown),
+          questionTimeLimit: qTime,
+          resultsDuration: resSec,
+          questions: questions.map((q) => ({
+            ...q,
+            timeLimit: qTime
+          }))
         })
       });
 
@@ -691,15 +710,17 @@ export default function App() {
                       <h3 className="text-lg font-bold text-white group-hover:text-sky-300 transition line-clamp-1">
                         {q.title}
                       </h3>
-                      <div className="flex items-center gap-4 text-xs text-neutral-400 font-mono">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400 font-mono">
                         <span className="flex items-center gap-1">
-                          <Clock size={14} />
-                          <span>{q.questions?.length || 0} questions</span>
+                          <Clock size={13} />
+                          <span>{q.questions?.length || 0} Qs</span>
                         </span>
-                        <span className="flex items-center gap-1">
-                          <Timer size={14} />
-                          <span>{q.lobbyCountdown !== undefined ? q.lobbyCountdown : 5}s countdown</span>
+                        <span className="flex items-center gap-1 text-sky-300/90">
+                          <Timer size={13} />
+                          <span>{q.lobbyCountdown ?? 5}s start</span>
                         </span>
+                        <span>{q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20}s / Q</span>
+                        <span>{q.resultsDuration ?? 6}s res</span>
                       </div>
                     </div>
 
@@ -852,28 +873,59 @@ export default function App() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Lobby Countdown (s)</label>
-                  <input
-                    type="number"
-                    min="3"
-                    max="60"
-                    value={quizLobbyCountdown}
-                    onChange={(e) => setQuizLobbyCountdown(e.target.value)}
-                    className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-sky-400"
-                  />
+              {/* Universal Quiz Timers */}
+              <div className="p-4 rounded-2xl bg-sky-500/[0.06] border border-sky-400/20 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                    <Timer size={14} />
+                    <span>Universal Quiz Timers</span>
+                  </span>
+                  <span className="text-[11px] font-mono text-neutral-400">
+                    Applied uniformly to all {questions.length} / {guardrails.maxQuestionsCount || 50} questions
+                  </span>
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-xs font-mono uppercase text-neutral-400">Questions Count</label>
-                  <div className="h-12 px-4 rounded-xl bg-white/[0.03] border border-white/5 text-neutral-300 font-mono text-sm flex items-center">
-                    {questions.length} / {guardrails.maxQuestionsCount || 50} Max
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono uppercase text-neutral-400">Start Countdown (s)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      value={quizLobbyCountdown}
+                      onChange={(e) => setQuizLobbyCountdown(e.target.value)}
+                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono uppercase text-neutral-400">Each Question (s)</label>
+                    <input
+                      type="number"
+                      min="5"
+                      max={guardrails.maxQuestionDuration || 120}
+                      value={quizQuestionTime}
+                      onChange={(e) => setQuizQuestionTime(e.target.value)}
+                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-mono uppercase text-neutral-400">Results Screen (s)</label>
+                    <input
+                      type="number"
+                      min="2"
+                      max="60"
+                      value={quizResultsDuration}
+                      onChange={(e) => setQuizResultsDuration(e.target.value)}
+                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                    />
                   </div>
                 </div>
               </div>
 
               {/* Questions List */}
-              <div className="space-y-4 pt-2">
+              <div className="space-y-4 pt-1">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
                     Questions ({questions.length})
@@ -893,35 +945,16 @@ export default function App() {
                     <div key={qIdx} className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-xs font-bold text-sky-400">Question #{qIdx + 1}</span>
-                        <div className="flex items-center gap-3">
-                          <div className="flex items-center gap-1.5 text-xs font-mono text-neutral-400">
-                            <span>Time Limit:</span>
-                            <input
-                              type="number"
-                              min="5"
-                              max={guardrails.maxQuestionDuration || 120}
-                              value={q.timeLimit}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                const updated = [...questions];
-                                updated[qIdx].timeLimit = Math.min(val, guardrails.maxQuestionDuration || 120);
-                                setQuestions(updated);
-                              }}
-                              className="w-14 h-7 px-2 rounded bg-black/40 border border-white/10 text-white text-xs font-mono"
-                            />
-                            <span>s</span>
-                          </div>
-
-                          {questions.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveQuestion(qIdx)}
-                              className="text-neutral-500 hover:text-rose-400 p-1"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                        </div>
+                        {questions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuestion(qIdx)}
+                            className="text-neutral-500 hover:text-rose-400 p-1"
+                            title="Remove question"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
 
                       <input
@@ -954,7 +987,7 @@ export default function App() {
                             />
                             <input
                               type="text"
-                              placeholder={`Option ${optIdx + 1}`}
+                              placeholder={`Option ${['A', 'B', 'C', 'D'][optIdx] || optIdx + 1}`}
                               value={opt}
                               onChange={(e) => {
                                 const updated = [...questions];

@@ -52,6 +52,10 @@ const gameSchema = new mongoose.Schema({
     type: Number,
     default: 6
   },
+  questionTimeLimit: {
+    type: Number,
+    default: 20
+  },
   createdAt: {
     type: Date,
     default: Date.now

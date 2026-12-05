@@ -762,7 +762,7 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
         }
 
         const q = quiz.questions[game.currentIndex];
-        const timeLimit = Number(q.timeLimit) || 20;
+        const timeLimit = Number(game.questionTimeLimit ?? quiz.questionTimeLimit ?? q.timeLimit ?? 20) || 20;
         const timeElapsed = (nowMs - new Date(game.questionStartedAt).getTime()) / 1000;
         const timeRemaining = Math.max(0, timeLimit - timeElapsed);
 
@@ -823,7 +823,7 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
           delta: (p.previousRank || (idx + 1)) - (idx + 1)
         }));
 
-        const resultsDuration = Number(game.resultsDuration) || RESULTS_DURATION_SECONDS;
+        const resultsDuration = Number(game.resultsDuration ?? quiz?.resultsDuration ?? RESULTS_DURATION_SECONDS) || RESULTS_DURATION_SECONDS;
         const resElapsed = game.resultsStartedAt
           ? (nowMs - new Date(game.resultsStartedAt).getTime()) / 1000
           : 0;
@@ -973,7 +973,8 @@ app.post('/api/answer', requireDb, requirePlayer, async (req, res) => {
     const now = Date.now();
     const startedAt = new Date(game.questionStartedAt).getTime();
     const timeMs = Math.max(0, now - startedAt);
-    const maxMs = q.timeLimit * 1000;
+    const effectiveLimit = Number(game.questionTimeLimit ?? quiz?.questionTimeLimit ?? q.timeLimit ?? 20) || 20;
+    const maxMs = effectiveLimit * 1000;
 
     const isCorrect = choice === q.correctIndex;
     const isLate = timeMs > maxMs;

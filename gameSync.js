@@ -14,6 +14,16 @@ const state = global[GLOBAL_KEY];
 
 function buildSyncPayload(game, quiz = null, extra = {}) {
   const currentQ = quiz?.questions?.[game.currentIndex] || null;
+  const resolvedQuestionTime = Number(
+    game.questionTimeLimit ?? quiz?.questionTimeLimit ?? currentQ?.timeLimit ?? extra.timeLimit ?? 20
+  ) || 20;
+  const resolvedResultsDur = Number(
+    game.resultsDuration ?? quiz?.resultsDuration ?? RESULTS_DURATION_SECONDS
+  ) || RESULTS_DURATION_SECONDS;
+  const resolvedCountdown = game.countdownDuration !== undefined && game.countdownDuration !== null
+    ? Number(game.countdownDuration)
+    : 5;
+
   return {
     type: 'sync',
     gameId: String(game._id),
@@ -21,11 +31,11 @@ function buildSyncPayload(game, quiz = null, extra = {}) {
     currentIndex: game.currentIndex,
     totalQuestions: quiz?.questions?.length || extra.totalQuestions || 0,
     countdownStartedAt: game.countdownStartedAt || null,
-    countdownDuration: game.countdownDuration || 5,
+    countdownDuration: resolvedCountdown,
     questionStartedAt: game.questionStartedAt || null,
-    timeLimit: currentQ ? (Number(currentQ.timeLimit) || 20) : (extra.timeLimit || 20),
+    timeLimit: resolvedQuestionTime,
     resultsStartedAt: game.resultsStartedAt || null,
-    resultsDuration: game.resultsDuration || RESULTS_DURATION_SECONDS,
+    resultsDuration: resolvedResultsDur,
     serverNow: Date.now(),
     ...extra
   };
@@ -79,7 +89,9 @@ async function advanceQuizGameIfNeeded(game, quiz, GameModel, QuizModel) {
   const now = Date.now();
 
   if (game.status === 'countdown' && game.countdownStartedAt) {
-    const duration = Number(game.countdownDuration) || 5;
+    const duration = game.countdownDuration !== undefined && game.countdownDuration !== null
+      ? Number(game.countdownDuration)
+      : 5;
     const elapsed = (now - new Date(game.countdownStartedAt).getTime()) / 1000;
     if (elapsed >= duration) {
       const updated = await GameModel.findOneAndUpdate(
@@ -109,7 +121,13 @@ async function advanceQuizGameIfNeeded(game, quiz, GameModel, QuizModel) {
     const currentQ = resolvedQuiz?.questions?.[game.currentIndex];
     if (!currentQ) return game;
 
-    const timeLimit = Number(currentQ.timeLimit) || 20;
+    const timeLimit = Number(
+      game.questionTimeLimit ?? resolvedQuiz?.questionTimeLimit ?? currentQ.timeLimit ?? 20
+    ) || 20;
+    const resDuration = Number(
+      game.resultsDuration ?? resolvedQuiz?.resultsDuration ?? RESULTS_DURATION_SECONDS
+    ) || RESULTS_DURATION_SECONDS;
+
     const elapsed = (now - new Date(game.questionStartedAt).getTime()) / 1000;
     if (elapsed >= timeLimit) {
       const updated = await GameModel.findOneAndUpdate(
@@ -118,7 +136,7 @@ async function advanceQuizGameIfNeeded(game, quiz, GameModel, QuizModel) {
           $set: {
             status: 'results',
             resultsStartedAt: new Date(now),
-            resultsDuration: RESULTS_DURATION_SECONDS
+            resultsDuration: resDuration
           }
         },
         { new: true }

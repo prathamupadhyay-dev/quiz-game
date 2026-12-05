@@ -31,7 +31,7 @@ import {
  *    - Transitions into Change Password Form.
  *    - Sign Out.
  */
-export default function PortalSwitcher({ current = 'presentor', currentUser = null }) {
+export default function PortalSwitcher({ current = 'presentor', currentUser = null, hideSettings = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeView, setActiveView] = useState('menu'); // 'menu' | 'modes' | 'change-username' | 'change-password'
   
@@ -309,20 +309,22 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
       {/* =========================================================
           2. TOP-RIGHT NOTICEABLE SETTINGS BUTTON (NO ORB)
       ========================================================= */}
-      <div className="fixed top-3.5 right-4 z-50 select-none">
-        <button
-          type="button"
-          onClick={() => {
-            setIsOpen(true);
-            setActiveView('menu');
-            setAccessDeniedNotice(null);
-          }}
-          className="group w-11 h-11 rounded-2xl bg-[#121214]/90 hover:bg-[#1f1f24] border border-white/20 hover:border-white/40 backdrop-blur-2xl shadow-2xl flex items-center justify-center text-white/90 hover:text-white transition-all cursor-pointer active:scale-95 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
-          title="Settings & Portal Switcher"
-        >
-          <Settings size={22} className="transition-transform duration-300 group-hover:rotate-45 text-neutral-200 group-hover:text-white" />
-        </button>
-      </div>
+      {!hideSettings && (
+        <div className="fixed top-3.5 right-4 z-50 select-none">
+          <button
+            type="button"
+            onClick={() => {
+              setIsOpen(true);
+              setActiveView('menu');
+              setAccessDeniedNotice(null);
+            }}
+            className="group w-11 h-11 rounded-2xl bg-[#121214]/90 hover:bg-[#1f1f24] border border-white/20 hover:border-white/40 backdrop-blur-2xl shadow-2xl flex items-center justify-center text-white/90 hover:text-white transition-all cursor-pointer active:scale-95 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+            title="Settings & Portal Switcher"
+          >
+            <Settings size={22} className="transition-transform duration-300 group-hover:rotate-45 text-neutral-200 group-hover:text-white" />
+          </button>
+        </div>
+      )}
 
       {/* =========================================================
           3. CENTERED FLOATING SETTINGS MODAL WINDOW
