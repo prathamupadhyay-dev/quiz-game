@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import QRCode from 'qrcode';
 import AvatarSvg from './components/AvatarSvg';
 import CharacterAvatar from './components/CharacterAvatar';
 import StarBorder from './components/reactbits/StarBorder';
@@ -191,6 +192,17 @@ export default function App() {
   // Character registry & student selection for projector showcase
   const [characterRegistry, setCharacterRegistry] = useState({});
   const [selectedStudentId, setSelectedStudentId] = useState(null);
+  const [joinQrDataUrl, setJoinQrDataUrl] = useState('');
+
+  useEffect(() => {
+    QRCode.toDataURL('https://zync-quiz.vercel.app', {
+      width: 380,
+      margin: 2,
+      color: { dark: '#000000', light: '#FFFFFF' }
+    })
+      .then((url) => setJoinQrDataUrl(url))
+      .catch(() => {});
+  }, []);
 
   // Live podium comments
   const [danmakuComments, setDanmakuComments] = useState([]);
@@ -727,100 +739,123 @@ export default function App() {
                 : (gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : cDuration);
 
               return (
-                <div className="flex-1 flex flex-col justify-between gap-6 min-h-0">
-                  {/* Floating Room Code Without Box Container */}
-                  <div className="flex flex-col items-center justify-center text-center pt-1 shrink-0">
-                    <span className="text-xs font-mono font-bold uppercase tracking-[0.35em] text-zinc-400 mb-1">
-                      Room Code
-                    </span>
-                    <span className="text-5xl sm:text-7xl font-black font-mono tracking-[0.28em] pl-[0.28em]">
-                      <ShinyText text={String(game.pin)} speed={2.8} />
-                    </span>
-                  </div>
-
-                  {/* Containerless 2-Column Split: Joined Players Left, Selected Character Right */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 flex-1 min-h-0">
-                    <div className="lg:col-span-5 flex flex-col min-h-0 px-2">
-                      <div className="flex items-center justify-between pb-3 mb-3 shrink-0">
-                        <h3 className="text-base font-bold tracking-wider uppercase font-mono">
-                          <ShinyText text={`Joined (${players?.length || 0})`} speed={3.2} />
-                        </h3>
+                <div className="flex-1 flex flex-col justify-between gap-4 min-h-0">
+                  {/* 2-Column Split Screen: Left = Code & Joined Players, Right = How to Join + Big QR */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 flex-1 min-h-0 items-stretch">
+                    {/* LEFT HALF: Room Code + Joined Players & Selected Character */}
+                    <div className="flex flex-col justify-between gap-4 min-h-0 px-2">
+                      {/* Floating Room Code */}
+                      <div className="flex flex-col items-center justify-center text-center pt-1 shrink-0">
+                        <span className="text-xs font-mono font-bold uppercase tracking-[0.35em] text-zinc-400 mb-1">
+                          Room Code
+                        </span>
+                        <span className="text-5xl sm:text-7xl font-black font-mono tracking-[0.28em] pl-[0.28em]">
+                          <ShinyText text={String(game.pin)} speed={2.8} />
+                        </span>
                       </div>
 
-                      <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 min-h-0 no-scrollbar">
-                        {players && players.length > 0 ? (
-                          players.map((p) => {
-                            const isSelected = p._id === selectedStudent?._id;
-                            return (
-                              <button
-                                key={p._id}
-                                type="button"
-                                onClick={() => setSelectedStudentId(p._id)}
-                                className={`w-full flex items-center justify-between p-3.5 rounded-full border transition-all cursor-pointer text-left backdrop-blur-md ${
-                                  isSelected
-                                    ? 'bg-white/[0.1] border-white/45 text-white'
-                                    : 'bg-white/[0.02] border-white/10 hover:border-white/30 hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <CharacterAvatar
-                                    config={p.avatarConfig}
-                                    mode="bust"
-                                    size={40}
-                                    characterRegistry={characterRegistry}
-                                  />
-                                  <div className="text-sm sm:text-base font-bold text-white truncate">{p.nickname}</div>
-                                </div>
-
-                                <ChevronRight
-                                  size={17}
-                                  className={`shrink-0 transition-transform ${
-                                    isSelected ? 'text-white translate-x-1' : 'text-zinc-500'
-                                  }`}
-                                />
-                              </button>
-                            );
-                          })
-                        ) : (
-                          <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-400">
-                            <p className="text-sm font-medium">Waiting for players to join...</p>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Right Column: Floating Character & Name */}
-                    <div className="lg:col-span-7 flex flex-col items-center justify-center text-center relative overflow-hidden min-h-0">
-                      {selectedStudent ? (
-                        <>
-                          <div className="relative flex flex-col items-center z-10">
-                            <div className="absolute bottom-2 w-64 h-12 rounded-[100%] bg-white/10 blur-2xl pointer-events-none" />
-                            <div className="absolute bottom-3 w-44 h-5 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
-
+                      {/* Selected Player Showcase (compact when players join) */}
+                      {selectedStudent && (
+                        <div className="flex flex-col items-center justify-center text-center shrink-0">
+                          <div className="relative flex flex-col items-center">
+                            <div className="absolute bottom-1 w-44 h-8 rounded-[100%] bg-white/10 blur-xl pointer-events-none" />
                             <CharacterAvatar
                               config={selectedStudent.avatarConfig}
                               mode="fullBody"
-                              size={275}
+                              size={150}
                               characterRegistry={characterRegistry}
                             />
                           </div>
-
-                          <div className="z-10 w-full pt-4 space-y-1">
-                            <h2 className="text-3xl sm:text-5xl font-black tracking-wide">
-                              <ShinyText text={selectedStudent.nickname} speed={3} />
-                            </h2>
-                            <p className="text-sm sm:text-base font-semibold tracking-wider text-zinc-400">
-                              {selectedCharData?.name || selectedCharId}
-                            </p>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="text-center space-y-3 z-10">
-                          <p className="text-sm text-zinc-400 max-w-xs">
-                            Select any player on the left to preview
+                          <h2 className="text-2xl sm:text-3xl font-black tracking-wide mt-1">
+                            <ShinyText text={selectedStudent.nickname} speed={3} />
+                          </h2>
+                          <p className="text-xs sm:text-sm font-semibold tracking-wider text-zinc-400">
+                            {selectedCharData?.name || selectedCharId}
                           </p>
                         </div>
                       )}
+
+                      {/* Joined Players List */}
+                      <div className="flex-1 flex flex-col min-h-0">
+                        <div className="flex items-center justify-between pb-2.5 shrink-0">
+                          <h3 className="text-sm font-bold tracking-wider uppercase font-mono">
+                            <ShinyText text={`Joined (${players?.length || 0})`} speed={3.2} />
+                          </h3>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto space-y-2 pr-1 min-h-0 no-scrollbar">
+                          {players && players.length > 0 ? (
+                            players.map((p) => {
+                              const isSelected = p._id === selectedStudent?._id;
+                              return (
+                                <button
+                                  key={p._id}
+                                  type="button"
+                                  onClick={() => setSelectedStudentId(p._id)}
+                                  className={`w-full flex items-center justify-between p-3 rounded-full border transition-all cursor-pointer text-left backdrop-blur-md ${
+                                    isSelected
+                                      ? 'bg-white/[0.1] border-white/45 text-white'
+                                      : 'bg-white/[0.02] border-white/10 hover:border-white/30 hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <CharacterAvatar
+                                      config={p.avatarConfig}
+                                      mode="bust"
+                                      size={36}
+                                      characterRegistry={characterRegistry}
+                                    />
+                                    <div className="text-sm font-bold text-white truncate">{p.nickname}</div>
+                                  </div>
+
+                                  <ChevronRight
+                                    size={16}
+                                    className={`shrink-0 transition-transform ${
+                                      isSelected ? 'text-white translate-x-1' : 'text-zinc-500'
+                                    }`}
+                                  />
+                                </button>
+                              );
+                            })
+                          ) : (
+                            <div className="h-full flex flex-col items-center justify-center text-center p-6 text-zinc-400">
+                              <p className="text-sm font-medium">Waiting for players to join...</p>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* RIGHT HALF: How to Join + Big QR Code + URL Below */}
+                    <div className="flex flex-col items-center justify-center text-center min-h-0 px-4 gap-5">
+                      <div className="space-y-1.5">
+                        <h2 className="text-3xl sm:text-4xl font-black tracking-tight">
+                          <ShinyText text="How to Join" speed={2.8} />
+                        </h2>
+                        <p className="text-xs sm:text-sm text-zinc-400 font-medium">
+                          Scan QR code and enter code <span className="font-mono font-bold text-white">{game.pin}</span>
+                        </p>
+                      </div>
+
+                      {joinQrDataUrl ? (
+                        <div className="p-4 sm:p-5 bg-white rounded-[32px] shadow-[0_0_60px_rgba(255,255,255,0.14)]">
+                          <img
+                            src={joinQrDataUrl}
+                            alt="QR code to join zync-quiz.vercel.app"
+                            className="w-56 h-56 sm:w-72 sm:h-72 block select-none"
+                          />
+                        </div>
+                      ) : (
+                        <div className="w-64 h-64 rounded-[32px] bg-white/[0.04] flex items-center justify-center text-xs text-zinc-400">
+                          Generating QR...
+                        </div>
+                      )}
+
+                      <div className="space-y-1">
+                        <div className="text-2xl sm:text-3xl font-mono font-black tracking-wide">
+                          <ShinyText text="zync-quiz.vercel.app" speed={3} />
+                        </div>
+                      </div>
                     </div>
                   </div>
 
