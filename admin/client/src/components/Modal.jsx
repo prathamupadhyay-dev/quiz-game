@@ -38,8 +38,8 @@ export default function Modal({
       {/* Modal Dialog */}
       <div className={`relative w-full ${maxWidth} glass-panel rounded-window shadow-2xl z-10 overflow-hidden flex flex-col max-h-[90vh]`}>
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-separator/40 shrink-0">
-          <h2 className="text-title text-label">{title}</h2>
+        <div className="flex items-center justify-between p-6 pb-3 shrink-0">
+          <h2 className="text-title zync-silver-text">{title}</h2>
           <button
             type="button"
             onClick={onClose}

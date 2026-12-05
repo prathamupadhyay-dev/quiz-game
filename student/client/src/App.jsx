@@ -37,7 +37,6 @@ import WardrobeDrawer from './components/WardrobeDrawer';
 import Hyperspeed from './components/reactbits/Hyperspeed';
 import StarBorder from './components/reactbits/StarBorder';
 import ShinyText from './components/reactbits/ShinyText';
-import Squares from './components/reactbits/Squares';
 import PortalSwitcher from './components/PortalSwitcher';
 
 // Google Client ID
@@ -48,43 +47,43 @@ const hasValidGoogleClientId = Boolean(
   !GOOGLE_CLIENT_ID.includes('dummy')
 );
 
-// A / B / C / D iOS options for anti-cheat pad & results stats
+// A / B / C / D monochrome options for anti-cheat pad & results stats
 const PAD_OPTIONS = [
   {
     index: 0,
     letter: 'A',
     name: 'Option A',
-    color: 'bg-[#FF453A]',
-    hex: '#FF453A',
-    border: 'border-[#FF453A]/50',
-    shadow: 'shadow-[#FF453A]/35'
+    color: 'bg-white',
+    hex: '#FFFFFF',
+    border: 'border-white/25',
+    shadow: 'shadow-white/10'
   },
   {
     index: 1,
     letter: 'B',
     name: 'Option B',
-    color: 'bg-[#0A84FF]',
-    hex: '#0A84FF',
-    border: 'border-[#0A84FF]/50',
-    shadow: 'shadow-[#0A84FF]/35'
+    color: 'bg-white',
+    hex: '#FFFFFF',
+    border: 'border-white/25',
+    shadow: 'shadow-white/10'
   },
   {
     index: 2,
     letter: 'C',
     name: 'Option C',
-    color: 'bg-[#FF9F0A]',
-    hex: '#FF9F0A',
-    border: 'border-[#FF9F0A]/50',
-    shadow: 'shadow-[#FF9F0A]/35'
+    color: 'bg-white',
+    hex: '#FFFFFF',
+    border: 'border-white/25',
+    shadow: 'shadow-white/10'
   },
   {
     index: 3,
     letter: 'D',
     name: 'Option D',
-    color: 'bg-[#30D158]',
-    hex: '#30D158',
-    border: 'border-[#30D158]/50',
-    shadow: 'shadow-[#30D158]/35'
+    color: 'bg-white',
+    hex: '#FFFFFF',
+    border: 'border-white/25',
+    shadow: 'shadow-white/10'
   }
 ];
 
@@ -136,6 +135,24 @@ try {
 } catch (e) {}
 
 export default function App() {
+  // Responsive avatar size to ensure strict zero vertical scroll on mobile/phone viewports
+  const [avatarStageSize, setAvatarStageSize] = useState(() => {
+    if (typeof window === 'undefined') return 260;
+    if (window.innerWidth < 640 || window.innerHeight < 680) return 155;
+    if (window.innerWidth < 768 || window.innerHeight < 780) return 200;
+    return 270;
+  });
+
+  useEffect(() => {
+    const updateSize = () => {
+      if (window.innerWidth < 640 || window.innerHeight < 680) setAvatarStageSize(155);
+      else if (window.innerWidth < 768 || window.innerHeight < 780) setAvatarStageSize(200);
+      else setAvatarStageSize(270);
+    };
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
   // -------------------------------------------------------------
   // STATE: AUTH & STUDENT PROFILE
   // -------------------------------------------------------------
@@ -159,6 +176,16 @@ export default function App() {
   const [sendingComment, setSendingComment] = useState(false);
   const [isWarping, setIsWarping] = useState(false);
   const [showStage, setShowStage] = useState(() => Boolean(getStoredAuthToken()));
+  const warpTimeoutRef = useRef(null);
+
+  const triggerWarp = (duration = 550) => {
+    if (warpTimeoutRef.current) clearTimeout(warpTimeoutRef.current);
+    setIsWarping(true);
+    window.dispatchEvent(new CustomEvent('zync:warp', { detail: { duration } }));
+    warpTimeoutRef.current = setTimeout(() => {
+      setIsWarping(false);
+    }, duration);
+  };
 
   // -------------------------------------------------------------
   // STATE: CHARACTER CUSTOMIZER & WARDROBE
@@ -812,14 +839,34 @@ export default function App() {
     }
   }, [gameState]);
 
-  // Confetti on game end
+  // Confetti on game end + Hyperspeed warp on screen transition
+  const currentScreenPhase =
+    !authToken || !student || !showStage
+      ? `auth-${authMode}`
+      : isRemoved
+        ? 'removed'
+        : !session
+          ? `stage-${isWardrobeOpen ? 'wardrobe' : 'join'}`
+          : !gameState
+            ? 'syncing'
+            : `${gameState.status}-${gameState.currentIndex ?? 0}`;
+
+  const prevScreenPhaseRef = useRef(currentScreenPhase);
+  useEffect(() => {
+    if (prevScreenPhaseRef.current !== currentScreenPhase) {
+      prevScreenPhaseRef.current = currentScreenPhase;
+      triggerWarp(550);
+    }
+  }, [currentScreenPhase]);
+
   useEffect(() => {
     if (gameState && gameState.status === 'ended' && !confettiFiredRef.current) {
       confettiFiredRef.current = true;
       try {
         confetti({
-          particleCount: 100,
+          particleCount: 90,
           spread: 70,
+          colors: ['#FFFFFF', '#E4E4E7', '#D4D4D8', '#A1A1AA'],
           origin: { y: 0.6 }
         });
       } catch (e) {}
@@ -970,1245 +1017,1051 @@ export default function App() {
   };
 
   // ---------------------------------------------------------------------------
-  // SCREEN 1: CINEMATIC REACT BITS INTRO & WARP TRANSITION
+  // SCREEN RENDERER INSIDE PERSISTENT HYPERSPEED STARFIELD
   // ---------------------------------------------------------------------------
-  if (!authToken || !student || !showStage) {
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col items-center justify-center p-4 relative overflow-hidden select-none">
-        {/* React Bits: Hyperspeed 3D Starfield & Warp Tunnel */}
-        <Hyperspeed
-          isWarping={isWarping}
-          speed={1.6}
-          warpSpeed={36}
-          trailColor="#5E5CE6"
-        />
-
-        {/* Ambient Radial Vignette */}
-        <div className="absolute inset-0 bg-radial-vignette pointer-events-none z-1" />
-
+  const renderScreen = () => {
+    // SCREEN 1: CONTAINERLESS LOGIN / SIGN UP (CENTERED, NO SCROLL)
+    if (!authToken || !student || !showStage) {
+      return (
         <motion.div
-          initial={{ opacity: 0, scale: 0.94 }}
+          key={`auth-${authMode}`}
+          initial={{ opacity: 0, scale: 0.95 }}
           animate={
             isWarping
-              ? { opacity: 0, scale: 0.8, filter: 'blur(14px)', transition: { duration: 0.5 } }
+              ? { opacity: 0, scale: 0.85, filter: 'blur(12px)', transition: { duration: 0.45 } }
               : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.4 } }
           }
-          className="w-full max-w-sm bg-[#121214]/90 backdrop-blur-3xl border border-white/10 rounded-3xl p-6 sm:p-7 flex flex-col items-center text-center shadow-2xl relative z-10"
+          className="relative z-10 h-full w-full flex flex-col items-center justify-center px-6 py-6 select-none"
         >
-          {/* Logo Mark with Gradient Glow */}
-          <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-[#5E5CE6] to-[#06B6D4] flex items-center justify-center mb-3 shadow-lg shadow-[#5E5CE6]/40">
-            <Sparkles className="w-7 h-7 text-white" />
-          </div>
+          <div className="w-full max-w-md flex flex-col items-center text-center">
+            <h1 className="text-5xl sm:text-6xl font-black tracking-[0.26em] mb-9">
+              <ShinyText text="ZYNC" speed={2.6} />
+            </h1>
 
-          <h1 className="text-3xl font-black tracking-tight mb-1">
-            <ShinyText text="ZYNC" speed={2.5} className="font-extrabold" />
-          </h1>
-
-          <p className="text-xs text-neutral-400 font-medium mb-4">
-            {authMode === 'login' ? 'Sign in to access your avatar and quizzes' : 'Create your unique user account'}
-          </p>
-
-          {authError && (
-            <div className="w-full mb-3 p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-              {authError}
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit} className="w-full space-y-3">
-            <div className="space-y-1 text-left">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 ml-1">Username</label>
-              <input
-                type="text"
-                value={authUsername}
-                onChange={(e) => {
-                  const val = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
-                  setAuthUsername(val);
-                }}
-                placeholder="e.g. shadow_ninja"
-                maxLength={24}
-                required
-                className="w-full h-12 px-4 bg-white/[0.04] border border-white/10 focus:border-indigo-400 rounded-2xl text-sm font-mono text-white placeholder:text-neutral-600 outline-none transition-all shadow-inner"
-              />
-              {authMode === 'register' && (
-                <span className="text-[10px] text-neutral-500 block ml-1 font-mono">
-                  lowercase letters, numbers, and _ only
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-1 text-left">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 ml-1">Password</label>
-              <input
-                type="password"
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-                className="w-full h-12 px-4 bg-white/[0.04] border border-white/10 focus:border-indigo-400 rounded-2xl text-sm text-white placeholder:text-neutral-600 outline-none transition-all shadow-inner"
-              />
-            </div>
-
-            {authMode === 'register' && (
-              <div className="space-y-1 text-left">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 ml-1">Confirm Password</label>
-                <input
-                  type="password"
-                  value={authConfirmPassword}
-                  onChange={(e) => setAuthConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                  className="w-full h-12 px-4 bg-white/[0.04] border border-white/10 focus:border-indigo-400 rounded-2xl text-sm text-white placeholder:text-neutral-600 outline-none transition-all shadow-inner"
-                />
+            {authError && (
+              <div className="w-full mb-5 px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/25 text-white text-xs sm:text-sm font-medium text-center">
+                {authError}
               </div>
             )}
 
-            <StarBorder
-              as="button"
-              type="submit"
-              disabled={authLoading || isWarping}
-              color="#5E5CE6"
-              speed="3.5s"
-              className="w-full cursor-pointer active:scale-95 transition-transform pt-1"
-              innerClassName="h-13 px-6 flex items-center justify-center"
-            >
-              <div className="font-extrabold text-sm tracking-wide flex items-center justify-center gap-2">
-                <span>{isWarping ? 'Warping...' : authLoading ? 'Verifying...' : authMode === 'login' ? 'Login' : 'Confirm'}</span>
-                <ArrowRight size={16} className={isWarping ? 'translate-x-1' : ''} />
+            <form onSubmit={handleAuthSubmit} className="w-full space-y-5">
+              <div className="space-y-2 text-center">
+                <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
+                  <ShinyText text="Username" speed={3.8} />
+                </label>
+                <input
+                  type="text"
+                  value={authUsername}
+                  onChange={(e) => {
+                    const val = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
+                    setAuthUsername(val);
+                  }}
+                  placeholder="username"
+                  maxLength={24}
+                  required
+                  className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg font-mono text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                />
               </div>
-            </StarBorder>
-          </form>
 
-          {/* Toggle Login <-> Register */}
-          <div className="mt-4 pt-3 border-t border-white/10 w-full flex items-center justify-center gap-1.5 text-xs text-neutral-400">
-            <span>{authMode === 'login' ? "Don't have an account?" : 'Already have an account?'}</span>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthError('');
-                setAuthMode(authMode === 'login' ? 'register' : 'login');
-              }}
-              className="font-bold text-indigo-400 hover:text-indigo-300 underline underline-offset-2 transition-colors cursor-pointer"
-            >
-              {authMode === 'login' ? 'Sign Up' : 'Login'}
-            </button>
+              <div className="space-y-2 text-center">
+                <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
+                  <ShinyText text="Password" speed={3.8} />
+                </label>
+                <input
+                  type="password"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  placeholder="••••••••"
+                  required
+                  className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                />
+              </div>
+
+              {authMode === 'register' && (
+                <div className="space-y-2 text-center">
+                  <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
+                    <ShinyText text="Confirm Password" speed={3.8} />
+                  </label>
+                  <input
+                    type="password"
+                    value={authConfirmPassword}
+                    onChange={(e) => setAuthConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                  />
+                </div>
+              )}
+
+              <div className="pt-2">
+                <StarBorder
+                  as="button"
+                  type="submit"
+                  disabled={authLoading || isWarping}
+                  color="#E4E4E7"
+                  speed="3.5s"
+                  className="w-full cursor-pointer active:scale-95 transition-transform"
+                  innerClassName="h-14 px-8 flex items-center justify-center"
+                >
+                  <div className="font-bold text-lg tracking-wide flex items-center justify-center gap-2.5 text-white">
+                    <ShinyText
+                      text={isWarping ? 'Entering...' : authLoading ? 'Verifying...' : authMode === 'login' ? 'Login' : 'Sign Up'}
+                      speed={2.8}
+                    />
+                    <ArrowRight size={19} />
+                  </div>
+                </StarBorder>
+              </div>
+            </form>
+
+            <div className="mt-7 flex flex-col items-center gap-3 w-full">
+              <span className="text-xs sm:text-sm text-zinc-400">
+                {authMode === 'login' ? "Don't have an account?" : 'Already have an account?'}
+              </span>
+              <StarBorder
+                as="button"
+                type="button"
+                onClick={() => {
+                  triggerWarp(420);
+                  setAuthError('');
+                  setAuthMode(authMode === 'login' ? 'register' : 'login');
+                }}
+                color="#E4E4E7"
+                speed="4s"
+                className="cursor-pointer active:scale-95 transition-transform"
+                innerClassName="h-11 px-8 flex items-center justify-center text-sm font-bold text-white"
+              >
+                <ShinyText text={authMode === 'login' ? 'Sign Up' : 'Login'} speed={3} />
+              </StarBorder>
+            </div>
           </div>
         </motion.div>
-      </div>
-    );
-  }
+      );
+    }
 
-  // ---------------------------------------------------------------------------
-  // REMOVED / KICKED MODAL
-  // ---------------------------------------------------------------------------
-  if (isRemoved) {
-    return (
-      <div className="h-screen w-full bg-black text-white flex items-center justify-center p-4">
-        <div className="bg-[#1C1C1E] border border-red-500/30 p-6 rounded-3xl max-w-xs text-center shadow-2xl">
-          <XCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
-          <h2 className="text-lg font-bold mb-1">Removed from Room</h2>
-          <p className="text-xs text-white/50 mb-5">
-            You were disconnected from this session.
-          </p>
-          <button
-            onClick={handleLeaveGame}
-            className="w-full py-2.5 bg-[#5E5CE6] hover:bg-[#5E5CE6]/90 rounded-xl font-bold text-xs transition-all cursor-pointer"
-          >
-            Return Home
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 2: CHARACTER STAGE & JOIN SPACE (REACT BITS SQUARES + NO SCROLL)
-  if (!session) {
-    const currentCharId = avatarConfig.presetOutfit || 'naruto';
-    const currentCharData = characterRegistry[currentCharId] || characterList.find(c => c.characterId === currentCharId) || characterList[0] || {
-      name: 'Naruto Uzumaki',
-      animeName: 'Naruto Shippuden',
-      color: '#F97316'
-    };
-
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-5 relative overflow-hidden select-none">
-        {/* Universal Top Role-Based Portal Switcher */}
-        <PortalSwitcher current="user" currentUser={student} />
-        {/* React Bits: Squares Interactive Drift Grid */}
-        <Squares
-          direction="diagonal"
-          speed={0.4}
-          squareSize={42}
-          borderColor="rgba(255, 255, 255, 0.04)"
-          hoverFillColor="rgba(94, 92, 230, 0.25)"
-        />
-
-        {/* Ambient Spotlight */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-[#5E5CE6]/15 rounded-full blur-[120px] pointer-events-none z-1" />
-
-        {/* Main Stage Arena: Single Permanent 2-Column Grid (Zero Character Jumping) */}
-        <main className="w-full max-w-6xl mx-auto flex-1 flex items-center justify-center z-10 min-h-0 px-3 sm:px-6 py-4">
-          <div className="w-full max-w-5xl mx-auto flex flex-col-reverse md:flex-row items-center justify-center gap-10 sm:gap-14 md:gap-16">
-            
-            {/* =========================================================
-                LEFT COLUMN: Controls <-> Wardrobe Drawer Animated Switcher
-            ========================================================= */}
-            <div className="w-full md:w-1/2 flex flex-col justify-center min-w-0 max-w-md lg:max-w-lg">
-              <AnimatePresence mode="wait">
-                {!isWardrobeOpen ? (
-                  <motion.div
-                    key="room-controls"
-                    initial={{ opacity: 0, x: -12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -12 }}
-                    transition={{ duration: 0.18 }}
-                    className="w-full flex flex-col gap-5 sm:gap-6"
-                  >
-                    {/* 1. Sleek ReactBits In-Game Match Nickname Bubble + Dice Button (Symmetrical with Code Row) */}
-                    <div className="flex flex-col gap-1.5 w-full">
-                      <div className="flex items-center justify-between px-1">
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-neutral-400">
-                          Game Nickname <span className="text-neutral-500">(visible in match)</span>
-                        </span>
-                        <span className="text-[10px] font-mono text-indigo-400/80">Click to change</span>
-                      </div>
-                      <div className="flex items-center gap-3.5 w-full">
-                        <StarBorder
-                          as="div"
-                          color="#5E5CE6"
-                          speed="4s"
-                          className="flex-1 shadow-2xl"
-                          innerClassName="h-14 sm:h-16 px-5 sm:px-6 flex items-center justify-between"
-                        >
-                          {isEditingNickname ? (
-                            <div className="flex items-center gap-2 w-full">
-                              <input
-                                type="text"
-                                value={tempNickname}
-                                onChange={e => setTempNickname(e.target.value)}
-                                onKeyDown={e => {
-                                  if (e.key === 'Enter') handleSaveNickname();
-                                  if (e.key === 'Escape') setIsEditingNickname(false);
-                                }}
-                                maxLength={24}
-                                placeholder="Enter match nickname"
-                                className="bg-transparent border-none text-white text-base sm:text-lg font-bold px-1 focus:outline-none flex-1 font-mono tracking-wide"
-                                autoFocus
-                              />
-                              {/* Green Tick Button on right */}
-                              <button
-                                type="button"
-                                onClick={handleSaveNickname}
-                                className="w-8 h-8 rounded-full bg-[#30D158] text-black hover:brightness-110 flex items-center justify-center transition-all cursor-pointer shadow-md active:scale-95 flex-shrink-0"
-                                title="Set Game Nickname"
-                              >
-                                <Check size={16} className="stroke-[3]" />
-                              </button>
-                              {/* Red Cross Button on right */}
-                              <button
-                                type="button"
-                                onClick={() => setIsEditingNickname(false)}
-                                className="w-8 h-8 rounded-full bg-red-500/20 text-red-400 hover:bg-red-500/30 flex items-center justify-center transition-all cursor-pointer border border-red-500/30 active:scale-95 flex-shrink-0"
-                                title="Cancel"
-                              >
-                                <X size={16} />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTempNickname(gameNickname || student?.username || '');
-                                setIsEditingNickname(true);
-                              }}
-                              className="flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer group text-center w-full truncate py-1"
-                              title="Click to Edit In-Game Nickname"
-                            >
-                              <ShinyText
-                                text={gameNickname || student?.username || 'Player'}
-                                speed={3.5}
-                                className="font-black text-lg sm:text-xl text-white tracking-wider truncate"
-                              />
-                            </button>
-                          )}
-                        </StarBorder>
-
-                        {/* 1-Click Auto-Generate Nickname Button (OUTSIDE the bubble, perfectly symmetric with Join button below) */}
-                        <button
-                          type="button"
-                          onClick={handleRandomizeNickname}
-                          title="Auto-Generate In-Game Nickname"
-                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#141416]/90 backdrop-blur-3xl border border-white/10 hover:border-[#5E5CE6]/60 text-white/70 hover:text-white transition-all cursor-pointer flex items-center justify-center shadow-2xl active:scale-95 flex-shrink-0 hover:shadow-[0_0_20px_rgba(94,92,230,0.3)]"
-                        >
-                          <Dices size={22} className="text-[#5E5CE6]" />
-                        </button>
-                      </div>
-
-                      {nicknameError && (
-                        <p className="text-red-400 text-xs font-semibold px-4">{nicknameError}</p>
-                      )}
-                    </div>
-
-                    {/* 2. Sleek ReactBits CODE Bubble + Join Button (PERFECT SYMMETRY WITH USERNAME ROW) */}
-                    <div className="flex flex-col gap-1.5 w-full">
-                      <form onSubmit={handleJoinGame} className="flex items-center gap-3.5 w-full">
-                        <StarBorder
-                          as="div"
-                          color="#0A84FF"
-                          speed="4s"
-                          className="flex-1 shadow-2xl"
-                          innerClassName="h-14 sm:h-16 px-5 sm:px-6 flex items-center justify-center"
-                        >
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            maxLength={6}
-                            value={pin}
-                            onChange={e => setPin(e.target.value.replace(/\D/g, ''))}
-                            placeholder="CODE"
-                            className="w-full text-center text-2xl sm:text-3xl tracking-[0.3em] font-black bg-transparent border-none text-white placeholder-white/20 focus:outline-none transition-all font-mono"
-                          />
-                        </StarBorder>
-
-                        <button
-                          type="submit"
-                          disabled={joinLoading || pin.length < 4}
-                          title="Join Room"
-                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-[#5E5CE6] to-[#0A84FF] hover:brightness-110 active:scale-95 disabled:opacity-30 disabled:pointer-events-none text-white shadow-xl shadow-[#5E5CE6]/30 transition-all flex items-center justify-center cursor-pointer flex-shrink-0 hover:shadow-[0_0_25px_rgba(10,132,255,0.45)]"
-                        >
-                          {joinLoading ? (
-                            <Sparkles size={20} className="animate-spin" />
-                          ) : (
-                            <ArrowRight size={22} className="stroke-[2.5]" />
-                          )}
-                        </button>
-                      </form>
-
-                      {joinError && (
-                        <div className="p-2.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs text-center font-medium">
-                          {joinError}
-                        </div>
-                      )}
-                    </div>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="wardrobe-catalog"
-                    initial={{ opacity: 0, x: -12 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -12 }}
-                    transition={{ duration: 0.18 }}
-                    className="w-full"
-                  >
-                    <WardrobeDrawer
-                      config={avatarConfig}
-                      onChange={newConfig => setAvatarConfig(newConfig)}
-                      categories={animeCategories}
-                      characters={characterList}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
+    // REMOVED / KICKED MODAL
+    if (isRemoved) {
+      return (
+        <div className="relative z-10 h-full w-full flex items-center justify-center p-6 zync-screen-enter">
+          <div className="max-w-xs w-full text-center space-y-5">
+            <XCircle className="w-12 h-12 text-white/85 mx-auto" />
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-bold">
+                <ShinyText text="Removed from Room" speed={3} />
+              </h2>
+              <p className="text-xs text-zinc-400">You were disconnected from this session.</p>
             </div>
+            <StarBorder
+              as="button"
+              type="button"
+              onClick={handleLeaveGame}
+              color="#E4E4E7"
+              className="w-full cursor-pointer"
+              innerClassName="h-12 flex items-center justify-center font-bold text-sm text-white"
+            >
+              <ShinyText text="Return" speed={3} />
+            </StarBorder>
+          </div>
+        </div>
+      );
+    }
 
-            {/* =========================================================
-                RIGHT COLUMN: Character Avatar (PERMANENTLY MOUNTED - ZERO JUMP)
-                With Action Button morphing between "Switch" and "[Dice] + [Save] [X]"
-            ========================================================= */}
-            <div className="w-full md:w-1/2 flex flex-col items-center justify-center text-center select-none flex-shrink-0">
-              {/* Spotlight & ENLARGED Character Avatar */}
-              <div className="relative flex flex-col items-center mb-3">
-                <div
-                  className="absolute bottom-2 w-72 sm:w-80 h-16 rounded-[100%] blur-2xl pointer-events-none transition-colors duration-500 opacity-60"
-                  style={{
-                    backgroundColor: currentCharData?.color ? `${currentCharData.color}45` : 'rgba(94, 92, 230, 0.35)'
-                  }}
-                />
-                <div className="absolute bottom-3 w-48 sm:w-56 h-8 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
-                
-                <CharacterAvatar
-                  config={avatarConfig}
-                  mode="fullBody"
-                  size={320}
-                  animate="idle"
-                  characterRegistry={characterRegistry}
-                />
-              </div>
+    // SCREEN 2: CHARACTER STAGE & JOIN SPACE (ZERO SCROLL ON MOBILE & DESKTOP)
+    if (!session) {
+      const currentCharId = avatarConfig.presetOutfit || 'naruto';
+      const currentCharData =
+        characterRegistry[currentCharId] ||
+        characterList.find((c) => c.characterId === currentCharId) ||
+        characterList[0] || {
+          name: 'Naruto Uzumaki'
+        };
 
-              {/* Character Name & Anime Title */}
-              <div className="mb-5">
-                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
-                  {currentCharData?.name || 'Naruto Uzumaki'}
-                </h2>
-                <p
-                  className="text-sm sm:text-base font-extrabold tracking-wider mt-1 transition-colors duration-300"
-                  style={{ color: currentCharData?.color || '#A1A1AA' }}
-                >
-                  {currentCharData?.animeName || currentCharData?.anime || 'Naruto Shippuden'}
-                </p>
-              </div>
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between pt-14 pb-3 px-4 sm:px-8 select-none zync-screen-enter">
+          <PortalSwitcher current="user" currentUser={student} />
 
-              {/* Action Button Container: "Switch" Button Morphs Into [Dice] + [Save] [X] */}
-              <div className="flex flex-col items-center w-full min-h-[56px] justify-center">
+          {/* Single Zero-Scroll Stage: Controls FIRST on mobile so CODE & Enter are immediately visible */}
+          <main className="w-full max-w-5xl mx-auto flex-1 flex items-center justify-center min-h-0">
+            <div className="w-full flex flex-col md:flex-row items-center justify-center gap-5 sm:gap-10 md:gap-16 min-h-0">
+              {/* LEFT / TOP ON MOBILE: Nickname + Room Code + Enter */}
+              <div className="w-full md:w-1/2 flex flex-col justify-center min-w-0 max-w-md shrink-0">
                 <AnimatePresence mode="wait">
                   {!isWardrobeOpen ? (
                     <motion.div
-                      key="switch-button-wrap"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex justify-center"
+                      key="room-controls"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.18 }}
+                      className="w-full flex flex-col gap-3.5 sm:gap-5"
                     >
-                      <StarBorder
-                        onClick={handleOpenWardrobe}
-                        color="#5E5CE6"
-                        speed="3s"
-                        className="cursor-pointer active:scale-95 transition-all shadow-2xl"
-                      >
-                        <div className="px-9 py-3.5 font-black text-sm sm:text-base flex items-center gap-2.5 text-white">
-                          <Shirt size={18} />
-                          <span>Switch</span>
+                      {/* 1. Nickname Row + Dice */}
+                      <div className="flex flex-col gap-1.5 w-full">
+                        <div className="flex items-center gap-3 w-full">
+                          <StarBorder
+                            as="div"
+                            color="#E4E4E7"
+                            speed="4s"
+                            className="flex-1"
+                            innerClassName="h-14 sm:h-15 px-5 flex items-center justify-between"
+                          >
+                            {isEditingNickname ? (
+                              <div className="flex items-center gap-2 w-full">
+                                <input
+                                  type="text"
+                                  value={tempNickname}
+                                  onChange={(e) => setTempNickname(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleSaveNickname();
+                                    if (e.key === 'Escape') setIsEditingNickname(false);
+                                  }}
+                                  maxLength={24}
+                                  placeholder="Nickname"
+                                  className="bg-transparent border-none text-white text-base sm:text-lg font-bold px-1 focus:outline-none flex-1 font-mono tracking-wide text-center"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleSaveNickname}
+                                  className="w-8 h-8 rounded-full bg-white text-black hover:opacity-90 flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
+                                  title="Save"
+                                >
+                                  <Check size={16} className="stroke-[2.5]" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsEditingNickname(false)}
+                                  className="w-8 h-8 rounded-full bg-transparent text-zinc-300 hover:text-white border border-white/25 flex items-center justify-center transition-all cursor-pointer active:scale-95 shrink-0"
+                                  title="Cancel"
+                                >
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTempNickname(gameNickname || student?.username || '');
+                                  setIsEditingNickname(true);
+                                }}
+                                className="flex items-center justify-center hover:opacity-85 transition-opacity cursor-pointer text-center w-full truncate py-1"
+                                title="Edit Nickname"
+                              >
+                                <ShinyText
+                                  text={gameNickname || student?.username || 'Player'}
+                                  speed={3.2}
+                                  className="font-extrabold text-lg sm:text-xl tracking-wider truncate"
+                                />
+                              </button>
+                            )}
+                          </StarBorder>
+
+                          <button
+                            type="button"
+                            onClick={handleRandomizeNickname}
+                            title="Random Nickname"
+                            className="w-14 h-14 sm:w-15 sm:h-15 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/25 hover:border-white/55 text-white transition-all cursor-pointer flex items-center justify-center active:scale-95 shrink-0 backdrop-blur-md"
+                          >
+                            <Dices size={21} />
+                          </button>
                         </div>
-                      </StarBorder>
+
+                        {nicknameError && (
+                          <p className="text-zinc-200 text-xs font-medium px-3 text-center">{nicknameError}</p>
+                        )}
+                      </div>
+
+                      {/* 2. CODE Input + Floating Join Button */}
+                      <div className="flex flex-col gap-1.5 w-full">
+                        <form onSubmit={handleJoinGame} className="flex items-center gap-3 w-full">
+                          <StarBorder
+                            as="div"
+                            color="#E4E4E7"
+                            speed="4s"
+                            className="flex-1"
+                            innerClassName="h-14 sm:h-15 px-5 flex items-center justify-center"
+                          >
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              maxLength={6}
+                              value={pin}
+                              onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                              placeholder="CODE"
+                              className="w-full text-center text-2xl sm:text-3xl tracking-[0.28em] font-black bg-transparent border-none text-white placeholder-white/25 focus:outline-none font-mono"
+                            />
+                          </StarBorder>
+
+                          <StarBorder
+                            as="button"
+                            type="submit"
+                            disabled={joinLoading || pin.length < 4}
+                            title="Join Room"
+                            color="#FFFFFF"
+                            speed="3.5s"
+                            className={`cursor-pointer transition-transform active:scale-95 shrink-0 ${
+                              pin.length < 4 ? 'opacity-35 pointer-events-none' : ''
+                            }`}
+                            innerClassName="w-14 h-14 sm:w-15 sm:h-15 flex items-center justify-center"
+                          >
+                            {joinLoading ? (
+                              <Sparkles size={20} className="animate-spin text-white" />
+                            ) : (
+                              <ArrowRight size={22} className="text-white stroke-[2.5]" />
+                            )}
+                          </StarBorder>
+                        </form>
+
+                        {joinError && (
+                          <div className="py-1.5 px-3 rounded-full bg-white/[0.06] border border-white/20 text-white text-xs text-center font-medium">
+                            {joinError}
+                          </div>
+                        )}
+                      </div>
                     </motion.div>
                   ) : (
                     <motion.div
-                      key="save-cancel-actions-wrap"
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.15 }}
-                      className="flex flex-col items-center gap-2.5 w-full max-w-xs"
+                      key="wardrobe-catalog"
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.18 }}
+                      className="w-full"
                     >
-                      {/* Top Row: Two Icon-Only Dice Buttons (Blue for Male, Pink for Female - 100% Identical Gradient Style) */}
-                      <div className="flex items-center gap-3">
+                      <WardrobeDrawer
+                        config={avatarConfig}
+                        onChange={(newConfig) => setAvatarConfig(newConfig)}
+                        categories={animeCategories}
+                        characters={characterList}
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* RIGHT / BOTTOM ON MOBILE: Character Preview + Switch */}
+              <div className="w-full md:w-1/2 flex flex-col items-center justify-center text-center select-none min-h-0">
+                <div className="relative flex flex-col items-center mb-1.5 sm:mb-3">
+                  <div className="absolute bottom-2 w-56 sm:w-72 h-12 rounded-[100%] bg-white/[0.08] blur-2xl pointer-events-none" />
+                  <div className="absolute bottom-2 w-40 sm:w-52 h-6 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
+
+                  <CharacterAvatar
+                    config={avatarConfig}
+                    mode="fullBody"
+                    size={isWardrobeOpen ? Math.min(avatarStageSize, 145) : avatarStageSize}
+                    animate="idle"
+                    characterRegistry={characterRegistry}
+                  />
+                </div>
+
+                <div className="mb-2 sm:mb-4">
+                  <h2 className="text-xl sm:text-3xl font-black tracking-wide">
+                    <ShinyText text={currentCharData?.name || 'Naruto Uzumaki'} speed={3.2} />
+                  </h2>
+                </div>
+
+                <div className="flex flex-col items-center w-full min-h-[48px] justify-center">
+                  <AnimatePresence mode="wait">
+                    {!isWardrobeOpen ? (
+                      <motion.div
+                        key="switch-button-wrap"
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.95 }}
+                        transition={{ duration: 0.15 }}
+                        className="flex justify-center"
+                      >
+                        <StarBorder
+                          onClick={handleOpenWardrobe}
+                          color="#E4E4E7"
+                          speed="3.5s"
+                          className="cursor-pointer active:scale-95 transition-all"
+                          innerClassName="h-12 px-9 flex items-center justify-center gap-2.5 font-bold text-sm sm:text-base text-white"
+                        >
+                          <Shirt size={17} />
+                          <ShinyText text="Switch" speed={3} />
+                        </StarBorder>
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key="save-cancel-actions-wrap"
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.95 }}
+                        transition={{ duration: 0.15 }}
+                        className="flex items-center justify-center gap-2.5 w-full"
+                      >
                         <button
                           type="button"
                           onClick={handleRandomMale}
                           title="Random Male Character"
-                          className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600/40 via-sky-500/30 to-indigo-600/40 hover:from-blue-500/60 hover:via-sky-400/50 hover:to-indigo-500/60 border-2 border-sky-400/60 hover:border-sky-300 text-sky-200 flex items-center justify-center transition-all cursor-pointer shadow-lg shadow-sky-500/30 hover:shadow-[0_0_20px_rgba(56,189,248,0.45)] active:scale-90 backdrop-blur-xl"
+                          className="w-11 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/25 text-white flex items-center justify-center transition cursor-pointer active:scale-90"
                         >
-                          <Dices size={20} className="text-sky-300 drop-shadow-[0_0_10px_rgba(56,189,248,0.8)]" />
+                          <Dices size={17} />
                         </button>
                         <button
                           type="button"
                           onClick={handleRandomFemale}
                           title="Random Female Character"
-                          className="w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-600/40 via-rose-500/30 to-fuchsia-600/40 hover:from-pink-500/60 hover:via-rose-400/50 hover:to-fuchsia-500/60 border-2 border-pink-400/60 hover:border-pink-300 text-pink-200 flex items-center justify-center transition-all cursor-pointer shadow-lg shadow-pink-500/30 hover:shadow-[0_0_20px_rgba(244,63,94,0.45)] active:scale-90 backdrop-blur-xl"
+                          className="w-11 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/25 text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer active:scale-90"
                         >
-                          <Dices size={20} className="text-pink-300 drop-shadow-[0_0_10px_rgba(244,63,94,0.8)]" />
+                          <Shuffle size={16} />
                         </button>
-                      </div>
 
-                      {/* Bottom Row: [Save] [X] - Cross button strictly on the RIGHT side of Save */}
-                      <div className="flex items-center gap-2.5 w-full justify-center">
-                        <button
+                        <StarBorder
+                          as="button"
                           type="button"
                           onClick={handleSaveAvatar}
                           disabled={isSavingAvatar}
-                          className="flex-1 max-w-[170px] py-2.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-95 text-black font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                          color="#FFFFFF"
+                          speed="3.5s"
+                          className="cursor-pointer active:scale-95 transition-all"
+                          innerClassName="h-11 px-7 flex items-center justify-center gap-1.5 font-bold text-sm text-white"
                         >
-                          <Check size={16} className="stroke-[3]" />
-                          <span>{isSavingAvatar ? 'Saving...' : 'Save'}</span>
-                        </button>
+                          <Check size={15} />
+                          <ShinyText text={isSavingAvatar ? 'Saving...' : 'Save'} speed={3} />
+                        </StarBorder>
 
-                        {/* Revert / Cancel Cross (X) on RIGHT side */}
                         <button
                           type="button"
                           onClick={handleCancelWardrobe}
-                          title="Cancel / Revert"
-                          className="w-10 h-10 rounded-2xl bg-white/[0.08] hover:bg-red-500/20 border border-white/15 hover:border-red-500/30 text-white/70 hover:text-red-400 flex items-center justify-center transition-all cursor-pointer shadow-lg active:scale-90 backdrop-blur-xl"
+                          title="Cancel"
+                          className="w-11 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer active:scale-90"
                         >
-                          <X size={17} />
+                          <X size={16} />
                         </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </div>
-
-          </div>
-        </main>
-
-        <footer className="text-center text-[10px] text-white/20 py-1">
-          ZYNC
-        </footer>
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 2.5: INITIAL ROOM SYNC SPINNER
-  // ---------------------------------------------------------------------------
-  if (session && !gameState) {
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col items-center justify-center p-6 relative overflow-hidden select-none">
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
-        <div className="relative z-10 flex flex-col items-center gap-4 text-center">
-          <div className="w-10 h-10 border-2 border-[#5E5CE6] border-t-transparent rounded-full animate-spin" />
-          <div className="text-sm font-mono font-bold text-white tracking-wider">
-            Joining Room {session?.pin}...
-          </div>
-          <button
-            type="button"
-            onClick={handleLeaveGame}
-            className="text-xs text-neutral-400 hover:text-white underline cursor-pointer mt-2"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 3: LIVE PLAYER AVATAR LOBBY / COUNTDOWN
-  // ---------------------------------------------------------------------------
-  if (gameState && (gameState.status === 'lobby' || gameState.status === 'countdown')) {
-    const isCountdown = gameState.status === 'countdown';
-    const syncedNowMs = liveTickNow + serverOffsetRef.current;
-    const cDuration = Number(gameState.countdownDuration || 5);
-    const countdownRemaining = isCountdown && gameState.countdownStartedAt
-      ? Math.max(0, Math.ceil(cDuration - (syncedNowMs - new Date(gameState.countdownStartedAt).getTime()) / 1000))
-      : (gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : cDuration);
-    const myConfig = session?.avatarConfig || avatarConfig;
-    const currentCharId = myConfig?.presetOutfit || 'naruto';
-    const currentCharData = characterRegistry[currentCharId] || characterList.find(c => c.characterId === currentCharId) || {
-      name: 'Hero',
-      animeName: 'Universe',
-      color: '#5E5CE6'
-    };
-
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 relative overflow-hidden select-none">
-        {/* Background Atmosphere */}
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
-
-        {/* Ambient Character Spotlight Glow */}
-        <div
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] rounded-full blur-[140px] pointer-events-none opacity-25 transition-colors duration-700"
-          style={{ backgroundColor: currentCharData?.color || '#5E5CE6' }}
-        />
-
-        {/* Top Header Bar: Room Code & Leave Button */}
-        <header className="w-full flex items-center justify-between z-20 max-w-4xl mx-auto">
-          {/* Room Code Badge */}
-          <div className="flex items-center gap-2.5 px-5 py-2.5 rounded-2xl bg-white/[0.05] backdrop-blur-2xl border border-white/10 shadow-xl">
-            <span className="text-[10px] font-black uppercase tracking-widest text-neutral-400">CODE</span>
-            <span className="font-mono font-black text-lg sm:text-xl tracking-wider text-white">
-              {gameState.pin || session.pin}
-            </span>
-          </div>
-
-          {/* Leave Button */}
-          <button
-            onClick={handleLeaveGame}
-            title="Leave Lobby"
-            className="group flex items-center gap-2 h-11 px-4 rounded-2xl bg-white/[0.06] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-white/70 hover:text-red-400 font-bold text-xs transition-all cursor-pointer shadow-lg active:scale-95 backdrop-blur-xl"
-          >
-            <LogOut size={15} className="group-hover:-translate-x-0.5 transition-transform" />
-            <span>Leave</span>
-          </button>
-        </header>
-
-        {/* Center Showcase: Joined As Pill + Full-Screen Character Outfit */}
-        <main className="flex-1 flex flex-col items-center justify-center text-center z-10 my-auto py-2">
-          {/* "Joined as: {username}" Holographic Pill */}
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.08] backdrop-blur-2xl border border-white/15 shadow-xl mb-4"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34D399] animate-pulse" />
-            <span className="text-xs text-white/60 font-semibold tracking-wide">Joined as</span>
-            <span className="text-sm font-black text-white tracking-wide">{session.nickname}</span>
-          </motion.div>
-
-          {/* Character Stage with Glow Pedestal */}
-          <div className="relative flex flex-col items-center justify-center my-2">
-            {/* Outer Aura Glow */}
-            <div
-              className="absolute bottom-2 w-72 sm:w-80 h-16 rounded-[100%] blur-2xl pointer-events-none transition-colors duration-500 opacity-60"
-              style={{
-                backgroundColor: currentCharData?.color ? `${currentCharData.color}50` : 'rgba(94, 92, 230, 0.4)'
-              }}
-            />
-            {/* Center Floor Disc */}
-            <div className="absolute bottom-3 w-48 sm:w-56 h-8 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
-
-            <CharacterAvatar
-              config={myConfig}
-              mode="fullBody"
-              size={320}
-              animate={isCountdown ? "bounce" : "idle"}
-              characterRegistry={characterRegistry}
-            />
-          </div>
-
-          {/* Character Name & Anime Universe */}
-          <div className="mt-2 text-center">
-            <h2 className="text-2xl sm:text-3xl font-black text-white tracking-wide">
-              {currentCharData?.name || 'Character Outfit'}
-            </h2>
-            <p
-              className="text-xs sm:text-sm font-extrabold tracking-wider mt-0.5 transition-colors duration-300"
-              style={{ color: currentCharData?.color || '#A1A1AA' }}
-            >
-              {currentCharData?.animeName || currentCharData?.anime || 'Anime Universe'}
-            </p>
-          </div>
-        </main>
-
-        {/* Bottom Countdown Bar (Shown Only During Countdown) */}
-        {isCountdown && (
-          <footer className="w-full flex flex-col items-center justify-center pb-2 z-20 max-w-md mx-auto text-center">
-            <motion.div
-              key="countdown-running"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="flex flex-col items-center gap-2 px-8 py-3.5 rounded-3xl bg-white/[0.04] backdrop-blur-2xl border-2 border-sky-400/40 shadow-[0_0_35px_rgba(56,189,248,0.25)]"
-            >
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-widest text-sky-300">
-                <Timer size={16} className="animate-pulse text-sky-400" />
-                <span>Quiz starts in</span>
-              </div>
-              <div className="flex items-center justify-center">
-                <span className="text-4xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-white via-sky-200 to-indigo-200 font-mono tracking-tight animate-bounce">
-                  {countdownRemaining}
-                </span>
-                <span className="text-lg font-bold text-sky-300 ml-1">s</span>
-              </div>
-            </motion.div>
-          </footer>
-        )}
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 4: ANTI-CHEAT QUIZ CONTROLLER PAD (iOS A / B / C / D + SYNCED TIMER)
-  // ---------------------------------------------------------------------------
-  if (gameState && gameState.status === 'question') {
-    const hasAnswered = selectedChoice !== null;
-    const syncedNowMs = liveTickNow + serverOffsetRef.current;
-    const timeLimit = Number(gameState.timeLimit || 20);
-    const qElapsed = gameState.questionStartedAt
-      ? Math.max(0, (syncedNowMs - new Date(gameState.questionStartedAt).getTime()) / 1000)
-      : Math.max(0, timeLimit - (gameState.timeRemaining ?? 0));
-    const timeRemainingExact = Math.max(0, timeLimit - qElapsed);
-    const timeRemaining = Math.ceil(timeRemainingExact);
-    const percentTime = Math.max(0, Math.min(100, (timeRemainingExact / timeLimit) * 100));
-
-    const padOptions = [
-      {
-        index: 0,
-        letter: 'A',
-        gradient: 'from-[#FF453A]/90 to-[#D70015]/90',
-        border: 'border-[#FF6961]/55',
-        shadow: 'shadow-[#FF453A]/30'
-      },
-      {
-        index: 1,
-        letter: 'B',
-        gradient: 'from-[#0A84FF]/90 to-[#0040DD]/90',
-        border: 'border-[#64D2FF]/50',
-        shadow: 'shadow-[#0A84FF]/30'
-      },
-      {
-        index: 2,
-        letter: 'C',
-        gradient: 'from-[#FF9F0A]/90 to-[#C93400]/90',
-        border: 'border-[#FFD60A]/50',
-        shadow: 'shadow-[#FF9F0A]/30'
-      },
-      {
-        index: 3,
-        letter: 'D',
-        gradient: 'from-[#30D158]/90 to-[#148836]/90',
-        border: 'border-[#63E686]/50',
-        shadow: 'shadow-[#30D158]/30'
-      }
-    ];
-
-    const selectedOpt = padOptions.find(o => o.index === selectedChoice);
-
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
-        {/* Background Atmosphere */}
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
-
-        {/* Ambient Spotlight */}
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
-
-        {/* iOS Top Timer HUD */}
-        <div className="relative z-10 w-full bg-white/[0.06] backdrop-blur-2xl border border-white/[0.14] rounded-[24px] p-4 space-y-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
-          <div className="flex items-center justify-between text-xs font-semibold text-white/70">
-            <span>Question {gameState.currentIndex + 1} of {gameState.totalQuestions}</span>
-            <span className={`flex items-center gap-1.5 text-sm font-bold tabular-nums ${
-              timeRemaining <= 4 ? 'text-[#FF453A]' : timeRemaining <= 8 ? 'text-[#FF9F0A]' : 'text-white'
-            }`}>
-              <Timer size={15} />
-              <span>{timeRemaining}s</span>
-            </span>
-          </div>
-
-          <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-            <div
-              className={`h-full transition-all duration-100 ease-linear rounded-full ${
-                timeRemaining <= 4
-                  ? 'bg-[#FF453A]'
-                  : timeRemaining <= 8
-                  ? 'bg-[#FF9F0A]'
-                  : 'bg-[#30D158]'
-              }`}
-              style={{ width: `${percentTime}%` }}
-            />
-          </div>
-        </div>
-
-        {/* 2x2 iOS A / B / C / D Controller Pad */}
-        <div className="relative z-10 grid grid-cols-2 gap-4 w-full flex-1 mt-5 min-h-[300px]">
-          {padOptions.map(opt => {
-            const isSelected = selectedChoice === opt.index;
-            const isDimmed = hasAnswered && !isSelected;
-
-            return (
-              <button
-                key={opt.index}
-                type="button"
-                onClick={() => handleAnswer(opt.index)}
-                disabled={hasAnswered}
-                className={`relative rounded-[28px] border flex flex-col items-center justify-center transition-all duration-150 select-none bg-gradient-to-br ${opt.gradient} ${opt.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_16px_36px_rgba(0,0,0,0.45)] ${opt.shadow} cursor-pointer ${
-                  isSelected
-                    ? 'ring-4 ring-white scale-[0.98]'
-                    : isDimmed
-                    ? 'opacity-20 grayscale scale-95 pointer-events-none'
-                    : 'active:scale-[0.96] hover:brightness-105'
-                }`}
-              >
-                <span className="text-6xl sm:text-7xl font-black text-white tracking-tight drop-shadow-md leading-none">
-                  {opt.letter}
-                </span>
-
-                {isSelected && (
-                  <div className="absolute top-3.5 right-3.5 bg-white text-black p-1 rounded-full shadow-lg">
-                    <Check size={14} className="stroke-[3]" />
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 5: NEXT QUESTION TIMER ONLY (RESULTS SHOWN ON PRESENTER SCREEN)
-  // ---------------------------------------------------------------------------
-  if (gameState && gameState.status === 'results') {
-    const syncedNowMs = liveTickNow + serverOffsetRef.current;
-    const rDuration = Number(gameState.resultsDuration || 6);
-    const rElapsed = gameState.resultsStartedAt
-      ? Math.max(0, (syncedNowMs - new Date(gameState.resultsStartedAt).getTime()) / 1000)
-      : Math.max(0, rDuration - (gameState.resultsTimeRemaining ?? rDuration));
-    const rRemainingExact = Math.max(0, rDuration - rElapsed);
-    const resultsSecondsLeft = Math.ceil(rRemainingExact);
-    const rPct = Math.max(0, Math.min(100, (rRemainingExact / rDuration) * 100));
-    const isLastQuestion = (gameState.currentIndex + 1) >= (gameState.totalQuestions || 1);
-
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col items-center justify-center p-6 max-w-xl mx-auto relative overflow-hidden select-none">
-        {/* Background Atmosphere */}
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
-
-        {/* Ambient Spotlight */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[420px] h-[420px] bg-emerald-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
-
-        {/* Clean iOS Synced Next-Question Timer Card */}
-        <div className="relative z-10 w-full max-w-sm rounded-[32px] bg-white/[0.06] backdrop-blur-3xl border border-white/[0.15] p-8 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_24px_60px_rgba(0,0,0,0.55)] space-y-4">
-          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-white/55">
-            Question {gameState.currentIndex + 1} of {gameState.totalQuestions}
-          </div>
-
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-white/75">
-              {isLastQuestion ? 'Final results in' : 'Next question in'}
-            </div>
-            <div className="text-6xl font-bold tabular-nums text-[#30D158] tracking-tight leading-none">
-              {resultsSecondsLeft}s
-            </div>
-          </div>
-
-          <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#30D158] transition-all duration-100 ease-linear"
-              style={{ width: `${rPct}%` }}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // SCREEN 7: FINAL RESULTS (NO COMMENTS, MATCHED THEME BACK BUTTON)
-  // ---------------------------------------------------------------------------
-  if (gameState && gameState.status === 'ended') {
-    const podium = gameState.podium || [];
-    const allParticipants = gameState.allParticipants || [];
-
-    const first = podium[0];
-    const second = podium[1];
-    const third = podium[2];
-    const rest = allParticipants.slice(3);
-
-    const formatOrdinal = (n) => {
-      const s = ['th', 'st', 'nd', 'rd'];
-      const v = n % 100;
-      return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
-    };
-
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
-        {/* Background Atmosphere */}
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
-
-        {/* Ambient Spotlight */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-[#5E5CE6]/15 rounded-full blur-[160px] pointer-events-none z-1" />
-
-        <div className="relative z-10 text-center pt-2 pb-1 shrink-0">
-          <h1 className="text-3xl font-bold text-white tracking-tight">Final Results</h1>
-        </div>
-
-        {/* 3-Place Podium */}
-        <div className="relative z-10 flex items-end justify-center gap-3 my-auto pt-2 shrink-0">
-          {/* 2nd Place */}
-          {second && (
-            <motion.div
-              initial={{ y: 80, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.7, delay: 0.35, type: 'spring', bounce: 0.3 }}
-              className="flex-1 flex flex-col items-center max-w-[115px]"
-            >
-              <CharacterAvatar
-                config={second.avatarConfig || avatarConfig}
-                mode="fullBody"
-                size={72}
-                animate="celebrate"
-              />
-              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-0.5">
-                {second.nickname}
-              </span>
-              <span className="text-[11px] font-semibold tabular-nums text-white/55 mb-1">
-                {second.score} pts
-              </span>
-              <div className="w-full h-24 bg-gradient-to-t from-slate-600/85 to-slate-400/95 border-t-2 border-slate-200/70 rounded-t-3xl flex items-center justify-center font-black text-base text-black shadow-xl">
-                2nd
-              </div>
-            </motion.div>
-          )}
-
-          {/* 1st Place */}
-          {first && (
-            <motion.div
-              initial={{ y: 110, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.85, delay: 0.65, type: 'spring', bounce: 0.35 }}
-              className="flex-1 flex flex-col items-center max-w-[135px] z-10"
-            >
-              <Crown size={26} className="text-[#FFD60A] animate-bounce mb-1 drop-shadow-[0_0_10px_rgba(255,214,10,0.6)]" />
-              <CharacterAvatar
-                config={first.avatarConfig || avatarConfig}
-                mode="fullBody"
-                size={92}
-                animate="celebrate"
-              />
-              <span className="text-xs font-black text-[#FFD60A] truncate max-w-full mt-1.5 mb-0.5">
-                {first.nickname}
-              </span>
-              <span className="text-[11px] font-bold tabular-nums text-[#30D158] mb-1">
-                {first.score} pts
-              </span>
-              <div className="w-full h-28 bg-gradient-to-t from-amber-500 to-[#FFD60A] border-t-2 border-yellow-200 rounded-t-3xl flex items-center justify-center font-black text-xl text-black shadow-2xl shadow-amber-500/25">
-                1st
-              </div>
-            </motion.div>
-          )}
-
-          {/* 3rd Place */}
-          {third && (
-            <motion.div
-              initial={{ y: 60, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.65, delay: 0.15, type: 'spring', bounce: 0.3 }}
-              className="flex-1 flex flex-col items-center max-w-[115px]"
-            >
-              <CharacterAvatar
-                config={third.avatarConfig || avatarConfig}
-                mode="fullBody"
-                size={66}
-                animate="celebrate"
-              />
-              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-0.5">
-                {third.nickname}
-              </span>
-              <span className="text-[11px] font-semibold tabular-nums text-white/55 mb-1">
-                {third.score} pts
-              </span>
-              <div className="w-full h-20 bg-gradient-to-t from-amber-900/90 to-[#FF9F0A]/80 border-t-2 border-amber-400/50 rounded-t-3xl flex items-center justify-center font-black text-base text-black shadow-xl">
-                3rd
-              </div>
-            </motion.div>
-          )}
-        </div>
-
-        {/* Personal Standing */}
-        <div className="relative z-10 bg-white/[0.05] backdrop-blur-2xl border border-white/12 rounded-2xl p-3 text-center shadow-xl shrink-0">
-          <span className="text-xs sm:text-sm text-white/75 font-medium">
-            You finished <b className="text-indigo-400 font-bold">#{gameState.finalRank || 1}</b> with{' '}
-            <b className="text-[#30D158] tabular-nums font-bold">{gameState.finalScore || 0} pts</b>
-          </span>
-        </div>
-
-        {/* Remaining Rankings (4th, 5th, etc.) */}
-        {rest.length > 0 && (
-          <div className="relative z-10 bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-2xl p-2.5 max-h-36 overflow-y-auto no-scrollbar space-y-1.5 shrink-0">
-            {rest.map((p, idx) => (
-              <div
-                key={p._id || idx}
-                className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
-                  p.nickname === session?.nickname
-                    ? 'bg-indigo-500/20 border-indigo-400/40'
-                    : 'bg-white/[0.03] border-white/[0.06]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="text-xs font-bold tabular-nums text-white/55 w-8 shrink-0">
-                    {formatOrdinal(idx + 4)}
-                  </span>
-                  <CharacterAvatar
-                    config={p.avatarConfig || avatarConfig}
-                    mode="bust"
-                    size={28}
-                    animate="none"
-                  />
-                  <span className="text-xs font-semibold text-white truncate">{p.nickname}</span>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
-                <span className="text-xs font-bold tabular-nums text-white/75 shrink-0">{p.score} pts</span>
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Back Button Matching Landing Page StarBorder Theme */}
-        <div className="relative z-10 pt-1 shrink-0">
-          <StarBorder
-            as="button"
-            type="button"
-            onClick={handleLeaveGame}
-            color="#5E5CE6"
-            speed="3.5s"
-            className="w-full cursor-pointer active:scale-95 transition-transform shadow-2xl"
-            innerClassName="h-12 px-6 flex items-center justify-center"
-          >
-            <div className="font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 text-white">
-              <ArrowLeft size={16} />
-              <span>Back</span>
             </div>
-          </StarBorder>
+          </main>
         </div>
-      </div>
-    );
-  }
+      );
+    }
 
-  // ---------------------------------------------------------------------------
-  // INTERACTIVE CLASSROOM PRESENTATION (SLIDES / VIDEO / YOUTUBE)
-  // ---------------------------------------------------------------------------
-  if (gameState && (gameState.type === 'presentation' || gameState.type === 'slides')) {
-    const isLive = gameState.status === 'live';
-    const presentation = gameState.presentation || {};
-    const isPdf = presentation.type === 'pdf' || presentation.type === 'slides';
-    const isVideo = presentation.type === 'video';
-    const isYt = presentation.type === 'youtube';
-    const canComment = gameState.player?.canComment !== false && gameState.player?.status !== 'muted';
+    // SCREEN 2.5: INITIAL ROOM SYNC SPINNER
+    if (session && !gameState) {
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col items-center justify-center p-6 select-none zync-screen-enter">
+          <div className="flex flex-col items-center gap-5 text-center">
+            <div className="w-11 h-11 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            <div className="text-lg font-mono font-bold tracking-wider">
+              <ShinyText text={`Joining ${session?.pin}...`} speed={2.5} />
+            </div>
+            <StarBorder
+              as="button"
+              type="button"
+              onClick={handleLeaveGame}
+              color="#E4E4E7"
+              className="cursor-pointer"
+              innerClassName="h-10 px-6 flex items-center justify-center text-xs font-semibold text-zinc-300"
+            >
+              Cancel
+            </StarBorder>
+          </div>
+        </div>
+      );
+    }
 
-    return (
-      <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-2xl mx-auto relative overflow-hidden select-none">
-        <style>{`
-          @keyframes danmaku-student {
-            0% { transform: translateX(100vw); }
-            100% { transform: translateX(-150%); }
-          }
-        `}</style>
+    // SCREEN 3: LIVE PLAYER AVATAR LOBBY / COUNTDOWN
+    if (gameState && (gameState.status === 'lobby' || gameState.status === 'countdown')) {
+      const isCountdown = gameState.status === 'countdown';
+      const syncedNowMs = liveTickNow + serverOffsetRef.current;
+      const cDuration = Number(gameState.countdownDuration || 5);
+      const countdownRemaining = isCountdown && gameState.countdownStartedAt
+        ? Math.max(0, Math.ceil(cDuration - (syncedNowMs - new Date(gameState.countdownStartedAt).getTime()) / 1000))
+        : (gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : cDuration);
+      const myConfig = session?.avatarConfig || avatarConfig;
+      const currentCharId = myConfig?.presetOutfit || 'naruto';
+      const currentCharData = characterRegistry[currentCharId] || characterList.find(c => c.characterId === currentCharId) || {
+        name: 'Hero',
+        animeName: 'Universe',
+        color: '#D4D4D8'
+      };
 
-        {/* Background Atmosphere */}
-        <Squares
-          direction="diagonal"
-          speed={0.3}
-          squareSize={48}
-          borderColor="rgba(255, 255, 255, 0.03)"
-          hoverFillColor="rgba(94, 92, 230, 0.2)"
-        />
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between p-4 sm:p-6 select-none zync-screen-enter">
+          <header className="w-full flex items-center justify-between z-20 max-w-4xl mx-auto">
+            <div className="flex items-center gap-2.5 px-5 py-2 rounded-full bg-transparent border border-white/20 backdrop-blur-md">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-zinc-400">CODE</span>
+              <ShinyText
+                text={String(gameState.pin || session.pin)}
+                speed={3}
+                className="font-mono font-black text-lg tracking-wider"
+              />
+            </div>
 
-        {/* Ambient Top Spotlight */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
+            <StarBorder
+              as="button"
+              type="button"
+              onClick={handleLeaveGame}
+              color="#E4E4E7"
+              speed="4s"
+              className="cursor-pointer active:scale-95 transition-transform"
+              innerClassName="h-10 px-6 flex items-center gap-2 font-bold text-xs text-white"
+            >
+              <LogOut size={14} />
+              <ShinyText text="Leave" speed={3} />
+            </StarBorder>
+          </header>
 
-        {/* Header Bar */}
-        <header className="relative z-10 w-full flex items-center justify-between pb-3 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/[0.06] border border-white/10">
-              <span className="text-[10px] font-mono font-black uppercase text-neutral-400 tracking-wider">CODE</span>
-              <span className="font-mono font-black text-sm text-white tracking-widest">
-                {gameState.pin || session?.pin}
+          {/* Center Character */}
+          <main className="flex-1 flex flex-col items-center justify-center text-center min-h-0">
+            <div className="mb-2">
+              <ShinyText text={session.nickname} speed={3.2} className="text-lg sm:text-xl font-bold" />
+            </div>
+
+            <div className="relative flex flex-col items-center justify-center my-1">
+              <div className="absolute bottom-2 w-64 h-12 rounded-[100%] bg-white/[0.08] blur-2xl pointer-events-none" />
+              <div className="absolute bottom-2 w-44 h-6 bg-white/15 rounded-[100%] blur-md pointer-events-none" />
+
+              <CharacterAvatar
+                config={myConfig}
+                mode="fullBody"
+                size={avatarStageSize}
+                animate={isCountdown ? 'bounce' : 'idle'}
+                characterRegistry={characterRegistry}
+              />
+            </div>
+
+            <h2 className="text-xl sm:text-3xl font-black tracking-wide mt-2">
+              <ShinyText text={currentCharData?.name || 'Hero'} speed={3} />
+            </h2>
+          </main>
+
+          {/* Floating Countdown Without Box Container */}
+          {isCountdown && (
+            <footer className="w-full flex flex-col items-center justify-center pb-3 z-20 max-w-md mx-auto text-center">
+              <motion.div
+                key="countdown-running"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="flex flex-col items-center gap-1"
+              >
+                <span className="text-xs font-mono uppercase tracking-[0.22em] text-zinc-400">
+                  Starting in
+                </span>
+                <span className="text-5xl sm:text-6xl font-black font-mono tracking-tight">
+                  <ShinyText text={`${countdownRemaining}s`} speed={2} />
+                </span>
+              </motion.div>
+            </footer>
+          )}
+        </div>
+      );
+    }
+
+    // SCREEN 4: FLOATING SILVER QUESTION PAD (A / B / C / D + SYNCED TIMER, ZERO SCROLL)
+    if (gameState && gameState.status === 'question') {
+      const hasAnswered = selectedChoice !== null;
+      const syncedNowMs = liveTickNow + serverOffsetRef.current;
+      const timeLimit = Number(gameState.timeLimit || 20);
+      const qElapsed = gameState.questionStartedAt
+        ? Math.max(0, (syncedNowMs - new Date(gameState.questionStartedAt).getTime()) / 1000)
+        : Math.max(0, timeLimit - (gameState.timeRemaining ?? 0));
+      const timeRemainingExact = Math.max(0, timeLimit - qElapsed);
+      const timeRemaining = Math.ceil(timeRemainingExact);
+      const percentTime = Math.max(0, Math.min(100, (timeRemainingExact / timeLimit) * 100));
+
+      const padOptions = [
+        { index: 0, letter: 'A' },
+        { index: 1, letter: 'B' },
+        { index: 2, letter: 'C' },
+        { index: 3, letter: 'D' }
+      ];
+
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between p-4 sm:p-8 max-w-xl mx-auto select-none zync-screen-enter">
+          {/* Containerless Floating Timer Header */}
+          <div className="w-full space-y-3 py-1">
+            <div className="flex items-center justify-between text-sm font-semibold text-zinc-300">
+              <ShinyText text={`Question ${gameState.currentIndex + 1} of ${gameState.totalQuestions}`} speed={3.2} />
+              <span className="flex items-center gap-1.5 text-xl font-bold tabular-nums text-white">
+                <Timer size={17} className="text-zinc-300" />
+                <ShinyText text={`${timeRemaining}s`} speed={2.5} />
               </span>
             </div>
 
-            <span className="text-xs font-mono font-bold text-neutral-400 truncate max-w-[150px] sm:max-w-xs">
-              {presentation.title || 'Live Stream'}
+            <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="h-full transition-all duration-100 ease-linear rounded-full bg-gradient-to-r from-zinc-400 via-white to-zinc-300"
+                style={{ width: `${percentTime}%` }}
+              />
+            </div>
+          </div>
+
+          {/* 2x2 Floating Pure Silver / Monochrome A / B / C / D Buttons */}
+          <div className="grid grid-cols-2 gap-4 sm:gap-5 w-full flex-1 mt-5 min-h-0">
+            {padOptions.map((opt) => {
+              const isSelected = selectedChoice === opt.index;
+              const isDimmed = hasAnswered && !isSelected;
+
+              return (
+                <button
+                  key={opt.index}
+                  type="button"
+                  onClick={() => handleAnswer(opt.index)}
+                  disabled={hasAnswered}
+                  className={`relative rounded-[32px] border flex flex-col items-center justify-center transition-all duration-150 select-none cursor-pointer backdrop-blur-md ${
+                    isSelected
+                      ? 'bg-white text-black border-white scale-[0.98] shadow-[0_0_35px_rgba(255,255,255,0.3)]'
+                      : isDimmed
+                      ? 'bg-transparent border-white/10 text-white/25 opacity-25 scale-95 pointer-events-none'
+                      : 'bg-white/[0.025] hover:bg-white/[0.08] border-white/20 hover:border-white/50 text-white active:scale-[0.96]'
+                  }`}
+                >
+                  {isSelected ? (
+                    <span className="text-6xl sm:text-7xl font-black tracking-tight leading-none text-black">
+                      {opt.letter}
+                    </span>
+                  ) : (
+                    <ShinyText
+                      text={opt.letter}
+                      speed={3}
+                      className="text-6xl sm:text-7xl font-black tracking-tight leading-none"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // SCREEN 5: CONTAINERLESS NEXT QUESTION TIMER ONLY
+    if (gameState && gameState.status === 'results') {
+      const syncedNowMs = liveTickNow + serverOffsetRef.current;
+      const rDuration = Number(gameState.resultsDuration || 6);
+      const rElapsed = gameState.resultsStartedAt
+        ? Math.max(0, (syncedNowMs - new Date(gameState.resultsStartedAt).getTime()) / 1000)
+        : Math.max(0, rDuration - (gameState.resultsTimeRemaining ?? rDuration));
+      const rRemainingExact = Math.max(0, rDuration - rElapsed);
+      const resultsSecondsLeft = Math.ceil(rRemainingExact);
+      const rPct = Math.max(0, Math.min(100, (rRemainingExact / rDuration) * 100));
+      const isLastQuestion = (gameState.currentIndex + 1) >= (gameState.totalQuestions || 1);
+
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col items-center justify-center p-6 max-w-md mx-auto select-none zync-screen-enter">
+          <div className="w-full text-center space-y-6">
+            <div className="text-xs sm:text-sm font-mono uppercase tracking-[0.22em] text-zinc-400">
+              <ShinyText text={`Question ${gameState.currentIndex + 1} of ${gameState.totalQuestions}`} speed={3.2} />
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-base font-medium text-zinc-300">
+                {isLastQuestion ? 'Final results in' : 'Next question in'}
+              </div>
+              <div className="text-7xl sm:text-8xl font-black tabular-nums tracking-tight leading-none">
+                <ShinyText text={`${resultsSecondsLeft}s`} speed={2.4} />
+              </div>
+            </div>
+
+            <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-zinc-400 via-white to-zinc-300 transition-all duration-100 ease-linear"
+                style={{ width: `${rPct}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // SCREEN 7: FINAL RESULTS (MONOCHROME SILVER + ZERO SCROLL + FLOATING)
+    if (gameState && gameState.status === 'ended') {
+      const podium = gameState.podium || [];
+      const allParticipants = gameState.allParticipants || [];
+
+      const first = podium[0];
+      const second = podium[1];
+      const third = podium[2];
+      const rest = allParticipants.slice(3);
+
+      const formatOrdinal = (n) => {
+        const s = ['th', 'st', 'nd', 'rd'];
+        const v = n % 100;
+        return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+      };
+
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between p-4 sm:p-8 max-w-xl mx-auto select-none gap-3 zync-screen-enter">
+          <div className="text-center pt-1 shrink-0">
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight">
+              <ShinyText text="Final Results" speed={2.8} />
+            </h1>
+          </div>
+
+          {/* Monochrome Silver/White 3-Place Podium */}
+          <div className="flex items-end justify-center gap-4 my-auto shrink-0">
+            {second && (
+              <motion.div
+                initial={{ y: 60, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.65, delay: 0.2 }}
+                className="flex-1 flex flex-col items-center max-w-[115px]"
+              >
+                <CharacterAvatar
+                  config={second.avatarConfig || avatarConfig}
+                  mode="fullBody"
+                  size={60}
+                  animate="celebrate"
+                />
+                <span className="text-xs font-bold text-white truncate max-w-full mt-1">
+                  {second.nickname}
+                </span>
+                <span className="text-[11px] font-mono text-zinc-400 mb-1">
+                  {second.score} pts
+                </span>
+                <div className="w-full h-20 bg-gradient-to-t from-zinc-600 to-zinc-300 rounded-t-3xl flex items-center justify-center font-black text-base text-black">
+                  2nd
+                </div>
+              </motion.div>
+            )}
+
+            {first && (
+              <motion.div
+                initial={{ y: 80, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.75, delay: 0.35 }}
+                className="flex-1 flex flex-col items-center max-w-[135px] z-10"
+              >
+                <CharacterAvatar
+                  config={first.avatarConfig || avatarConfig}
+                  mode="fullBody"
+                  size={78}
+                  animate="celebrate"
+                />
+                <span className="text-sm font-black truncate max-w-full mt-1">
+                  <ShinyText text={first.nickname} speed={2.8} />
+                </span>
+                <span className="text-xs font-mono text-zinc-300 mb-1">
+                  {first.score} pts
+                </span>
+                <div className="w-full h-24 bg-gradient-to-t from-zinc-300 to-white rounded-t-3xl flex items-center justify-center font-black text-xl text-black shadow-2xl">
+                  1st
+                </div>
+              </motion.div>
+            )}
+
+            {third && (
+              <motion.div
+                initial={{ y: 45, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.6, delay: 0.1 }}
+                className="flex-1 flex flex-col items-center max-w-[115px]"
+              >
+                <CharacterAvatar
+                  config={third.avatarConfig || avatarConfig}
+                  mode="fullBody"
+                  size={54}
+                  animate="celebrate"
+                />
+                <span className="text-xs font-bold text-white truncate max-w-full mt-1">
+                  {third.nickname}
+                </span>
+                <span className="text-[11px] font-mono text-zinc-400 mb-1">
+                  {third.score} pts
+                </span>
+                <div className="w-full h-16 bg-gradient-to-t from-zinc-800 to-zinc-600 rounded-t-3xl flex items-center justify-center font-black text-base text-white">
+                  3rd
+                </div>
+              </motion.div>
+            )}
+          </div>
+
+          <div className="py-2 text-center shrink-0">
+            <span className="text-sm sm:text-base text-zinc-300 font-medium">
+              Finished <b className="text-white">#{gameState.finalRank || 1}</b> with{' '}
+              <b className="text-white tabular-nums">{gameState.finalScore || 0} pts</b>
             </span>
           </div>
 
-          <button
-            onClick={handleLeaveGame}
-            title="Leave Session"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-red-500/15 border border-white/10 hover:border-red-500/30 text-white/70 hover:text-red-400 font-bold text-xs transition cursor-pointer active:scale-95"
-          >
-            <LogOut size={14} />
-            <span>Leave</span>
-          </button>
-        </header>
-
-        {/* Main Presentation Viewport */}
-        <main className="relative z-10 flex-1 my-3 flex flex-col justify-center">
-          <div className="relative w-full h-[50vh] sm:h-[56vh] rounded-3xl overflow-hidden border border-white/10 shadow-2xl bg-black flex items-center justify-center">
-            {isYt && (
-              <iframe
-                src={`https://www.youtube.com/embed/${presentation.youtubeVideoId}?autoplay=1&mute=0`}
-                className="w-full h-full"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                title="Presentation Video"
-              />
-            )}
-
-            {isVideo && (
-              <video
-                src={presentation.fileUrl}
-                controls
-                autoPlay
-                className="w-full h-full object-contain"
-              />
-            )}
-
-            {isPdf && (
-              <iframe
-                src={`${presentation.fileUrl}#page=${(gameState.currentIndex || 0) + 1}&toolbar=1`}
-                className="w-full h-full bg-white"
-                title="Presentation Slide"
-              />
-            )}
-
-            {!isYt && !isVideo && !isPdf && (
-              <div className="text-center p-6 space-y-2">
-                <h3 className="text-xl font-bold text-white">{gameState.slide?.title || 'Class Presentation'}</h3>
-                <p className="text-xs text-white/70">{gameState.slide?.body || 'Follow along with the teacher.'}</p>
-              </div>
-            )}
-
-            {/* Danmaku Bullet Comments Overlay */}
-            <div className="absolute inset-0 pointer-events-none overflow-hidden z-20">
-              {gameState.comments && gameState.comments.slice(0, 12).map((c, idx) => {
-                const topPct = 10 + ((idx % 5) * 16);
-                const animDuration = 8 + ((idx % 3) * 2);
-                return (
-                  <div
-                    key={c._id || idx}
-                    className="absolute whitespace-nowrap px-3.5 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-white/20 text-white shadow-2xl flex items-center gap-2 text-xs font-semibold pointer-events-none"
-                    style={{
-                      top: `${topPct}%`,
-                      animation: `danmaku-student ${animDuration}s linear infinite`,
-                      animationDelay: `${(idx * 1.5) % 6}s`
-                    }}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34D399]" />
-                    <span className="font-bold text-indigo-300">{c.author || 'User'}:</span>
-                    <span>{c.text}</span>
+          {rest.length > 0 && (
+            <div className="p-1 flex-1 min-h-0 max-h-32 overflow-y-auto no-scrollbar space-y-1.5">
+              {rest.map((p, idx) => (
+                <div
+                  key={p._id || idx}
+                  className={`flex items-center justify-between px-4 py-2 rounded-full ${
+                    p.nickname === session?.nickname
+                      ? 'bg-white/15 text-white'
+                      : 'bg-white/[0.03] text-zinc-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-xs font-bold tabular-nums text-zinc-400 w-7 shrink-0">
+                      {formatOrdinal(idx + 4)}
+                    </span>
+                    <span className="text-xs font-semibold text-white truncate">{p.nickname}</span>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        </main>
-
-        {/* Bottom Interactive Classroom Dock */}
-        <footer className="relative z-10 w-full space-y-3">
-          {/* Class Monitor Mute Warning Notice */}
-          {!canComment && (
-            <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-bold shadow-lg animate-pulse">
-              <Lock size={14} />
-              <span>Live commenting disabled by Class Monitor</span>
+                  <span className="text-xs font-bold tabular-nums text-zinc-300 shrink-0">{p.score} pts</span>
+                </div>
+              ))}
             </div>
           )}
 
-          {/* Quick Reaction Row: Confused, Repeat, Doubt */}
-          <div className="grid grid-cols-3 gap-2.5">
-            {/* Confused Button */}
-            <button
+          <div className="shrink-0">
+            <StarBorder
+              as="button"
               type="button"
-              onClick={handleConfused}
-              className={`h-12 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-lg ${
-                confusedSent
-                  ? 'bg-amber-500/25 border-amber-500 text-amber-300 shadow-amber-500/30'
-                  : 'bg-white/[0.05] border-white/10 text-white/80 hover:bg-white/10'
-              }`}
+              onClick={handleLeaveGame}
+              color="#E4E4E7"
+              speed="3.5s"
+              className="w-full cursor-pointer active:scale-95 transition-transform"
+              innerClassName="h-13 px-6 flex items-center justify-center gap-2 font-bold text-base text-white"
             >
-              <AlertTriangle size={15} className={confusedSent ? 'text-amber-400' : 'text-amber-400/80'} />
-              <span>{confusedSent ? 'Sent!' : 'Confused'}</span>
-            </button>
-
-            {/* Repeat Button */}
-            <button
-              type="button"
-              onClick={handleRepeat}
-              className={`h-12 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-lg ${
-                repeatSent
-                  ? 'bg-cyan-500/25 border-cyan-500 text-cyan-300 shadow-cyan-500/30'
-                  : 'bg-white/[0.05] border-white/10 text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <Repeat size={15} className={repeatSent ? 'text-cyan-400' : 'text-cyan-400/80'} />
-              <span>{repeatSent ? 'Sent!' : 'Repeat'}</span>
-            </button>
-
-            {/* Doubt Button */}
-            <button
-              type="button"
-              onClick={() => setShowAskDoubt(true)}
-              className="h-12 rounded-2xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-white/80 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer shadow-lg"
-            >
-              <HelpCircle size={15} className="text-indigo-400" />
-              <span>Doubt</span>
-            </button>
+              <ArrowLeft size={17} />
+              <ShinyText text="Back" speed={3} />
+            </StarBorder>
           </div>
+        </div>
+      );
+    }
 
-          {/* Live Bullet Comment Input Bar */}
-          <form onSubmit={handleSlideComment} className="flex items-center gap-2.5">
-            <div className="relative flex-1">
+    // INTERACTIVE PRESENTATION
+    if (gameState && (gameState.type === 'presentation' || gameState.type === 'slides')) {
+      const presentation = gameState.presentation || {};
+      const isPdf = presentation.type === 'pdf' || presentation.type === 'slides';
+      const isVideo = presentation.type === 'video';
+      const isYt = presentation.type === 'youtube';
+      const canComment = gameState.player?.canComment !== false && gameState.player?.status !== 'muted';
+
+      return (
+        <div className="relative z-10 h-full w-full flex flex-col justify-between p-4 sm:p-6 max-w-2xl mx-auto select-none zync-screen-enter">
+          <style>{`
+            @keyframes danmaku-student {
+              0% { transform: translateX(100vw); }
+              100% { transform: translateX(-150%); }
+            }
+          `}</style>
+
+          <header className="w-full flex items-center justify-between pb-2">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-transparent border border-white/20 backdrop-blur-md">
+                <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider">CODE</span>
+                <span className="font-mono font-black text-sm text-white tracking-widest">
+                  {gameState.pin || session?.pin}
+                </span>
+              </div>
+              <ShinyText
+                text={presentation.title || 'Live'}
+                speed={3.2}
+                className="text-xs font-mono font-bold truncate max-w-[150px] sm:max-w-xs"
+              />
+            </div>
+
+            <StarBorder
+              as="button"
+              type="button"
+              onClick={handleLeaveGame}
+              color="#E4E4E7"
+              speed="4s"
+              className="cursor-pointer active:scale-95 transition-transform"
+              innerClassName="h-10 px-5 flex items-center gap-1.5 font-bold text-xs text-white"
+            >
+              <LogOut size={13} />
+              <ShinyText text="Leave" speed={3} />
+            </StarBorder>
+          </header>
+
+          <main className="flex-1 my-3 flex flex-col justify-center min-h-0">
+            <div className="relative w-full h-full max-h-[54dvh] rounded-3xl overflow-hidden bg-black/60 backdrop-blur-md flex items-center justify-center">
+              {isYt && (
+                <iframe
+                  src={`https://www.youtube.com/embed/${presentation.youtubeVideoId}?autoplay=1&mute=0`}
+                  className="w-full h-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  title="Presentation Video"
+                />
+              )}
+
+              {isVideo && (
+                <video
+                  src={presentation.fileUrl}
+                  controls
+                  autoPlay
+                  className="w-full h-full object-contain"
+                />
+              )}
+
+              {isPdf && (
+                <iframe
+                  src={`${presentation.fileUrl}#page=${(gameState.currentIndex || 0) + 1}&toolbar=1`}
+                  className="w-full h-full bg-white"
+                  title="Presentation Slide"
+                />
+              )}
+
+              {!isYt && !isVideo && !isPdf && (
+                <div className="text-center p-6 space-y-2">
+                  <h3 className="text-xl font-bold">
+                    <ShinyText text={gameState.slide?.title || 'Presentation'} speed={3} />
+                  </h3>
+                  <p className="text-xs text-zinc-400">{gameState.slide?.body || 'Follow along'}</p>
+                </div>
+              )}
+
+              <div className="absolute inset-0 pointer-events-none overflow-hidden z-20">
+                {gameState.comments && gameState.comments.slice(0, 12).map((c, idx) => {
+                  const topPct = 10 + ((idx % 5) * 16);
+                  const animDuration = 8 + ((idx % 3) * 2);
+                  return (
+                    <div
+                      key={c._id || idx}
+                      className="absolute whitespace-nowrap px-3.5 py-1.5 rounded-full bg-black/80 text-white flex items-center gap-2 text-xs font-semibold"
+                      style={{
+                        top: `${topPct}%`,
+                        animation: `danmaku-student ${animDuration}s linear infinite`,
+                        animationDelay: `${(idx * 1.5) % 6}s`
+                      }}
+                    >
+                      <span className="font-bold text-zinc-300">{c.author || 'User'}:</span>
+                      <span>{c.text}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </main>
+
+          <footer className="w-full space-y-2.5 shrink-0">
+            {!canComment && (
+              <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-white/[0.05] text-white text-xs font-bold">
+                <Lock size={14} />
+                <span>Commenting disabled</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={handleConfused}
+                className={`h-11 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer ${
+                  confusedSent
+                    ? 'bg-white text-black border-white'
+                    : 'bg-transparent border-white/20 text-zinc-200 hover:bg-white/[0.08]'
+                }`}
+              >
+                <span>{confusedSent ? 'Sent!' : 'Confused'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleRepeat}
+                className={`h-11 rounded-full border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer ${
+                  repeatSent
+                    ? 'bg-white text-black border-white'
+                    : 'bg-transparent border-white/20 text-zinc-200 hover:bg-white/[0.08]'
+                }`}
+              >
+                <span>{repeatSent ? 'Sent!' : 'Repeat'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAskDoubt(true)}
+                className="h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 text-zinc-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
+              >
+                <span>Question</span>
+              </button>
+            </div>
+
+            <form onSubmit={handleSlideComment} className="flex items-center gap-2">
               <input
                 type="text"
                 value={slideComment}
-                onChange={e => setSlideComment(e.target.value)}
+                onChange={(e) => setSlideComment(e.target.value)}
                 disabled={!canComment}
-                placeholder={
-                  !canComment
-                    ? "Commenting disabled by Class Monitor"
-                    : "Type a live bullet comment..."
-                }
-                className="w-full h-14 pl-4 pr-10 bg-white/[0.05] disabled:bg-rose-500/5 border border-white/10 disabled:border-rose-500/30 focus:border-indigo-400 rounded-2xl text-white text-xs outline-none transition font-medium placeholder:text-white/30"
+                placeholder={!canComment ? 'Commenting disabled' : 'Send a message...'}
+                className="flex-1 h-12 px-5 bg-white/[0.03] border border-white/20 focus:border-white/50 rounded-full text-white text-xs outline-none transition placeholder:text-zinc-500 backdrop-blur-md"
               />
-              {!canComment && (
-                <Lock size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-rose-400" />
-              )}
-            </div>
 
-            <button
-              type="submit"
-              disabled={!slideComment.trim() || !canComment}
-              className="w-14 h-14 rounded-2xl bg-gradient-to-r from-[#5E5CE6] to-[#0A84FF] hover:brightness-110 disabled:opacity-20 text-white flex items-center justify-center transition active:scale-95 cursor-pointer shadow-lg shadow-[#5E5CE6]/30 shrink-0"
-            >
-              <Send size={18} />
-            </button>
-          </form>
-        </footer>
+              <StarBorder
+                as="button"
+                type="submit"
+                disabled={!slideComment.trim() || !canComment}
+                color="#E4E4E7"
+                speed="3.5s"
+                className="cursor-pointer active:scale-95 shrink-0"
+                innerClassName="w-12 h-12 flex items-center justify-center"
+              >
+                <Send size={16} className="text-white" />
+              </StarBorder>
+            </form>
+          </footer>
 
-        {/* Ask Doubt Modal */}
-        {showAskDoubt && (
-          <div className="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 z-50">
-            <div className="bg-[#121214]/95 border border-white/15 p-6 rounded-3xl max-w-sm w-full space-y-4 shadow-2xl">
-              <div className="flex items-center justify-between pb-2 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <HelpCircle size={18} className="text-indigo-400" />
-                  <h3 className="text-base font-black text-white">Ask a Question</h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAskDoubt(false)}
-                  className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSendDoubt} className="space-y-4">
-                <textarea
-                  value={doubtText}
-                  onChange={e => setDoubtText(e.target.value)}
-                  placeholder="Type your question for the teacher..."
-                  className="w-full h-28 p-3.5 bg-white/[0.05] border border-white/10 focus:border-indigo-400 rounded-2xl text-white text-xs outline-none resize-none font-medium placeholder:text-white/30"
-                  required
-                />
-
-                <div className="flex items-center justify-end gap-2.5">
+          {showAskDoubt && (
+            <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl flex items-center justify-center p-4 z-50">
+              <div className="bg-white/[0.03] border border-white/15 backdrop-blur-3xl p-6 rounded-3xl max-w-sm w-full space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between pb-2">
+                  <h3 className="text-base font-bold">
+                    <ShinyText text="Ask a Question" speed={3} />
+                  </h3>
                   <button
                     type="button"
                     onClick={() => setShowAskDoubt(false)}
-                    className="px-5 py-2.5 rounded-xl bg-white/[0.06] text-white/70 hover:text-white text-xs font-bold cursor-pointer"
+                    className="w-8 h-8 rounded-full border border-white/20 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#0A84FF] text-white font-bold text-xs shadow-lg active:scale-95 cursor-pointer"
-                  >
-                    Submit
+                    <X size={15} />
                   </button>
                 </div>
-              </form>
+
+                <form onSubmit={handleSendDoubt} className="space-y-4">
+                  <textarea
+                    value={doubtText}
+                    onChange={(e) => setDoubtText(e.target.value)}
+                    placeholder="Type your question..."
+                    className="w-full h-28 p-3.5 bg-white/[0.04] border border-white/15 focus:border-white/50 rounded-2xl text-white text-xs outline-none resize-none placeholder:text-zinc-500"
+                    required
+                  />
+
+                  <div className="flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAskDoubt(false)}
+                      className="h-10 px-5 rounded-full border border-white/20 text-zinc-300 hover:text-white text-xs font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <StarBorder
+                      as="button"
+                      type="submit"
+                      color="#FFFFFF"
+                      className="cursor-pointer"
+                      innerClassName="h-10 px-6 flex items-center justify-center text-xs font-bold text-white"
+                    >
+                      Submit
+                    </StarBorder>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="relative z-10 h-full w-full flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-white border-t-transparent rounded-full animate-spin" />
       </div>
     );
-  }
+  };
 
   return (
-    <div className="h-screen w-full bg-black text-white flex items-center justify-center">
-      <Sparkles className="animate-spin text-[#5E5CE6]" size={18} />
+    <div className="h-[100dvh] w-full bg-black text-white relative overflow-hidden select-none">
+      <Hyperspeed
+        isWarping={isWarping}
+        speed={1.35}
+        warpSpeed={36}
+        trailColor="#E4E4E7"
+      />
+      {renderScreen()}
     </div>
   );
 }

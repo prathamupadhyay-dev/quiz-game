@@ -63,23 +63,20 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-2xl animate-in fade-in duration-250">
+    <div className="space-y-8 max-w-2xl">
       <div>
-        <h1 className="text-large-title text-label">Settings</h1>
-        <p className="text-subheadline text-label-2 mt-1">
-          Global platform guardrails & limits enforced across quiz creators and student admissions
-        </p>
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tight zync-silver-text">Settings</h1>
       </div>
 
       {successMessage && (
-        <div className="p-4 rounded-field bg-green/10 border border-green/30 text-subheadline text-green flex items-center gap-2">
-          <Check size={18} strokeWidth={1.75} />
+        <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/25 text-sm text-white flex items-center gap-2">
+          <Check size={16} strokeWidth={2} />
           <span>{successMessage}</span>
         </div>
       )}
 
       {error && (
-        <div className="p-4 rounded-field bg-red/10 border border-red/30 text-subheadline text-red">
+        <div className="p-4 rounded-2xl bg-white/[0.06] border border-white/25 text-sm text-white">
           {error}
         </div>
       )}

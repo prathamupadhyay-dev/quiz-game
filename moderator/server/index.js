@@ -8,7 +8,12 @@ const { connectDB, getDbStatus } = require('./db');
 const User = require('./models/User');
 const Game = require('./models/Game');
 const Player = require('./models/Player');
+const Answer = require('./models/Answer');
 const Quiz = require('./models/Quiz');
+const Category = require('./models/Category');
+const Avatar = require('./models/Avatar');
+const AnimeCharacter = require('./models/AnimeCharacter');
+const AnimeCategory = require('./models/AnimeCategory');
 const SlideDeck = require('./models/SlideDeck');
 const Presentation = require('./models/Presentation');
 const Comment = require('./models/Comment');
@@ -16,6 +21,7 @@ const Confused = require('./models/Confused');
 const Repeat = require('./models/Repeat');
 const Doubt = require('./models/Doubt');
 const ModerationLog = require('./models/ModerationLog');
+const { buildQuizHistorySummaries, buildQuizSessionReport } = require('../../sessionReport');
 
 const app = express();
 const PORT = process.env.PORT || 5004;
@@ -59,14 +65,15 @@ function requireAuth(req, res, next) {
 
 function requireModeratorRole(req, res, next) {
   const role = (req.user?.role || '').toLowerCase();
+  const roles = Array.isArray(req.user?.roles) ? req.user.roles.map((r) => String(r).toLowerCase()) : [];
   const allowed = ['moderator', 'admin'];
-  if (!allowed.includes(role)) {
+  if (!allowed.includes(role) && !roles.some((r) => allowed.includes(r))) {
     return res.status(403).json({ error: 'Access denied: Moderator privileges required' });
   }
   next();
 }
 
-app.use(['/api/moderation', '/moderation'], requireDb, requireAuth, requireModeratorRole);
+app.use(['/api/moderation', '/moderation', '/api/moderator'], requireDb, requireAuth, requireModeratorRole);
 
 
 const PORTAL_MAP = {
@@ -167,16 +174,424 @@ app.get('/api/auth/me', requireDb, requireAuth, async (req, res) => {
 // MODERATION ENDPOINTS
 // -------------------------------------------------------------
 
-// Active games list
+// Active games list (strictly genuinely live rooms)
 app.get('/api/games/active', requireDb, requireAuth, async (req, res) => {
   try {
-    const games = await Game.find({ status: { $ne: 'ended' } })
-      .populate('hostId', 'name')
-      .sort({ createdAt: -1 });
+    // Automatically close abandoned rooms older than 3 hours without recent activity
+    const staleCutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    await Game.updateMany(
+      {
+        status: { $ne: 'ended' },
+        createdAt: { $lt: staleCutoff },
+        $or: [
+          { questionStartedAt: null },
+          { questionStartedAt: { $lt: staleCutoff } }
+        ]
+      },
+      { status: 'ended', endedAt: new Date() }
+    );
 
-    res.json(games);
+    const games = await Game.find({
+      status: { $in: ['lobby', 'countdown', 'question', 'results', 'paused', 'live'] }
+    })
+      .populate('hostId', 'name username')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (games.length === 0) {
+      return res.json([]);
+    }
+
+    const quizRefIds = games.filter((g) => g.type === 'quiz').map((g) => g.refId);
+    const slideRefIds = games.filter((g) => g.type === 'slides').map((g) => g.refId);
+    const gameIds = games.map((g) => g._id);
+
+    const [quizzes, decks, playerCounts] = await Promise.all([
+      quizRefIds.length ? Quiz.find({ _id: { $in: quizRefIds } }).select('title questions').lean() : [],
+      slideRefIds.length ? SlideDeck.find({ _id: { $in: slideRefIds } }).select('title slides').lean() : [],
+      Player.aggregate([
+        { $match: { gameId: { $in: gameIds }, status: { $nin: ['declined', 'left', 'kicked', 'banned'] } } },
+        { $group: { _id: '$gameId', count: { $sum: 1 } } }
+      ])
+    ]);
+
+    const quizMap = {};
+    quizzes.forEach((q) => { quizMap[q._id.toString()] = q; });
+    const deckMap = {};
+    decks.forEach((d) => { deckMap[d._id.toString()] = d; });
+    const countMap = {};
+    playerCounts.forEach((c) => { countMap[c._id.toString()] = c.count; });
+
+    const enriched = games.map((g) => {
+      const refStr = g.refId ? g.refId.toString() : '';
+      const quizDoc = g.type === 'quiz' ? quizMap[refStr] : null;
+      const deckDoc = g.type === 'slides' ? deckMap[refStr] : null;
+      const title = quizDoc?.title || deckDoc?.title || 'Live Session';
+
+      return {
+        ...g,
+        title,
+        quizTitle: title,
+        totalQuestions: quizDoc?.questions?.length || deckDoc?.slides?.length || 0,
+        playerCount: countMap[g._id.toString()] || 0,
+        hostName: g.hostId?.name || g.hostId?.username || 'Presenter'
+      };
+    });
+
+    res.json(enriched);
   } catch (err) {
+    console.error('Active games error:', err);
     res.status(500).json({ error: 'Failed to fetch active games' });
+  }
+});
+
+// -------------------------------------------------------------
+// MODERATOR PLATFORM MANAGEMENT (Users, Roles/Permissions, Quizzes, Avatars)
+// -------------------------------------------------------------
+
+function normalizeRoleValue(role) {
+  const r = String(role || 'user').toLowerCase().trim();
+  if (r === 'student') return 'user';
+  if (r === 'teacher') return 'presentor';
+  if (r === 'principal') return 'creator';
+  return ['user', 'presentor', 'creator', 'moderator', 'admin'].includes(r) ? r : null;
+}
+
+const MOD_ROLE_PRIORITY = ['admin', 'moderator', 'creator', 'presentor', 'user'];
+
+function resolveModeratorRoles(rolesInput, roleInput) {
+  const rawList = Array.isArray(rolesInput) && rolesInput.length > 0
+    ? rolesInput
+    : roleInput ? [roleInput] : [];
+  const cleaned = Array.from(new Set(rawList.map(normalizeRoleValue).filter(Boolean)));
+  if (cleaned.length === 0) return null;
+  const primary = MOD_ROLE_PRIORITY.find((p) => cleaned.includes(p)) || cleaned[0];
+  return { primaryRole: primary, roles: cleaned };
+}
+
+// List users for Moderator role & permission control
+app.get('/api/moderator/users', async (req, res) => {
+  try {
+    const { search, role } = req.query;
+    const conditions = [];
+
+    if (role && role !== 'all') {
+      const norm = normalizeRoleValue(role);
+      if (norm) {
+        const vals =
+          norm === 'creator' ? ['creator', 'principal'] :
+          norm === 'presentor' ? ['presentor', 'teacher'] :
+          norm === 'user' ? ['user', 'student'] : [norm];
+        conditions.push({
+          $or: [
+            { role: { $in: vals } },
+            { roles: { $in: vals } }
+          ]
+        });
+      }
+    }
+
+    if (search && search.trim()) {
+      const regex = new RegExp(search.trim(), 'i');
+      conditions.push({ $or: [{ username: regex }, { name: regex }] });
+    }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
+
+    const users = await User.find(query)
+      .select('-passwordHash -email')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const userIds = users.map((u) => u._id);
+    const [playerCounts, hostedCounts] = await Promise.all([
+      Player.aggregate([
+        { $match: { userId: { $in: userIds } } },
+        { $group: { _id: '$userId', games: { $addToSet: '$gameId' } } }
+      ]),
+      Game.aggregate([
+        { $match: { hostId: { $in: userIds } } },
+        { $group: { _id: '$hostId', games: { $addToSet: '$_id' } } }
+      ])
+    ]);
+
+    const playerGameMap = {};
+    playerCounts.forEach((p) => { playerGameMap[p._id.toString()] = p.games.map(String); });
+    const hostedGameMap = {};
+    hostedCounts.forEach((h) => { hostedGameMap[h._id.toString()] = h.games.map(String); });
+
+    const enriched = users.map((u) => {
+      const idStr = u._id.toString();
+      const uniqueGames = new Set([...(playerGameMap[idStr] || []), ...(hostedGameMap[idStr] || [])]);
+      const resolved = resolveModeratorRoles(u.roles, u.role) || { primaryRole: 'user', roles: ['user'] };
+      return {
+        ...u,
+        role: resolved.primaryRole,
+        roles: resolved.roles,
+        gamesCount: uniqueGames.size
+      };
+    });
+
+    res.json(enriched);
+  } catch (err) {
+    console.error('Moderator list users error:', err);
+    res.status(500).json({ error: 'Failed to load users' });
+  }
+});
+
+// Update user roles & permissions
+app.put('/api/moderator/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { role, roles, access } = req.body;
+
+    const target = await User.findById(id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+
+    const isSuperAdmin = target.username === 'pratham';
+    const currentIsSuperAdmin = (req.user?.username || '').toLowerCase() === 'pratham';
+    if (isSuperAdmin && !currentIsSuperAdmin) {
+      return res.status(403).json({ error: 'Cannot modify the primary superadmin account' });
+    }
+
+    if (roles !== undefined || role !== undefined) {
+      const resolved = resolveModeratorRoles(roles, role);
+      if (!resolved) {
+        return res.status(400).json({ error: 'At least one valid role is required' });
+      }
+      if (id === String(req.user.userId) && !resolved.roles.some((r) => ['moderator', 'admin'].includes(r))) {
+        return res.status(400).json({ error: 'You cannot revoke your own Moderator access' });
+      }
+      target.role = resolved.primaryRole;
+      target.roles = resolved.roles;
+    }
+
+    if (access && typeof access === 'object') {
+      target.access = {
+        canCreateQuiz: access.canCreateQuiz !== undefined ? Boolean(access.canCreateQuiz) : target.access?.canCreateQuiz ?? true,
+        canPresentSlides: access.canPresentSlides !== undefined ? Boolean(access.canPresentSlides) : target.access?.canPresentSlides ?? true,
+        canModerate: access.canModerate !== undefined ? Boolean(access.canModerate) : target.access?.canModerate ?? true
+      };
+    }
+
+    await target.save();
+    const updated = await User.findById(id).select('-passwordHash -email').lean();
+    const resolved = resolveModeratorRoles(updated.roles, updated.role) || { primaryRole: 'user', roles: ['user'] };
+    res.json({ ...updated, role: resolved.primaryRole, roles: resolved.roles });
+  } catch (err) {
+    console.error('Moderator update user error:', err);
+    res.status(500).json({ error: 'Failed to update user roles' });
+  }
+});
+
+// Delete user
+app.delete('/api/moderator/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (id === String(req.user.userId)) {
+      return res.status(400).json({ error: 'You cannot delete your own account' });
+    }
+    const target = await User.findById(id);
+    if (!target) return res.status(404).json({ error: 'User not found' });
+    if (target.username === 'pratham') {
+      return res.status(403).json({ error: 'Cannot delete the primary superadmin account' });
+    }
+
+    await User.findByIdAndDelete(id);
+    res.json({ success: true, message: 'User deleted successfully' });
+  } catch (err) {
+    console.error('Moderator delete user error:', err);
+    res.status(500).json({ error: 'Failed to delete user' });
+  }
+});
+
+// List all quizzes (View/Edit/Delete only - NO Create)
+app.get('/api/moderator/quizzes', async (req, res) => {
+  try {
+    const quizzes = await Quiz.find()
+      .populate('ownerId', 'username name')
+      .populate('categoryId', 'name color')
+      .sort({ updatedAt: -1, createdAt: -1 })
+      .lean();
+
+    res.json(
+      quizzes.map((q) => ({
+        _id: q._id,
+        title: q.title,
+        categoryId: q.categoryId?._id || q.categoryId || null,
+        categoryName: q.categoryId?.name || 'General',
+        ownerName: q.ownerId?.name || q.ownerId?.username || 'Creator',
+        ownerUsername: q.ownerId?.username || null,
+        questionCount: q.questions?.length || 0,
+        lobbyCountdown: q.lobbyCountdown ?? 5,
+        questionTimeLimit: q.questionTimeLimit ?? 20,
+        resultsDuration: q.resultsDuration ?? 6,
+        createdAt: q.createdAt,
+        updatedAt: q.updatedAt
+      }))
+    );
+  } catch (err) {
+    console.error('Moderator list quizzes error:', err);
+    res.status(500).json({ error: 'Failed to load quizzes' });
+  }
+});
+
+// Get single quiz details for viewing/editing
+app.get('/api/moderator/quizzes/:id', async (req, res) => {
+  try {
+    const quiz = await Quiz.findById(req.params.id)
+      .populate('ownerId', 'username name')
+      .populate('categoryId', 'name')
+      .lean();
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+    res.json(quiz);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load quiz details' });
+  }
+});
+
+// Edit existing quiz (Moderator can edit or delete, NOT create)
+app.put('/api/moderator/quizzes/:id', async (req, res) => {
+  try {
+    const { title, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
+    const quiz = await Quiz.findById(req.params.id);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+
+    if (title && title.trim()) quiz.title = title.trim();
+    if (lobbyCountdown !== undefined && lobbyCountdown !== null) {
+      quiz.lobbyCountdown = Math.max(0, Math.min(60, Number(lobbyCountdown)));
+    }
+    if (resultsDuration !== undefined && resultsDuration !== null) {
+      quiz.resultsDuration = Math.max(2, Math.min(60, Number(resultsDuration)));
+    }
+    const qTime = questionTimeLimit !== undefined && questionTimeLimit !== null
+      ? Math.max(5, Math.min(300, Number(questionTimeLimit)))
+      : (quiz.questionTimeLimit || 20);
+    quiz.questionTimeLimit = qTime;
+
+    if (Array.isArray(questions) && questions.length > 0) {
+      quiz.questions = questions.map((q) => ({
+        text: (q.text || '').trim(),
+        options: Array.isArray(q.options) ? q.options.map((o) => (o || '').trim()) : ['', ''],
+        correctIndex: q.correctIndex || 0,
+        timeLimit: qTime
+      }));
+    } else if (Array.isArray(quiz.questions)) {
+      quiz.questions = quiz.questions.map((q) => ({
+        ...(q.toObject ? q.toObject() : q),
+        timeLimit: qTime
+      }));
+    }
+
+    quiz.lastEditedBy = req.user.userId;
+    quiz.updatedAt = new Date();
+    await quiz.save();
+    res.json(quiz);
+  } catch (err) {
+    console.error('Moderator update quiz error:', err);
+    res.status(500).json({ error: 'Failed to update quiz' });
+  }
+});
+
+// Delete any quiz
+app.delete('/api/moderator/quizzes/:id', async (req, res) => {
+  try {
+    const deleted = await Quiz.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Quiz not found' });
+
+    await Game.updateMany(
+      { refId: req.params.id, type: 'quiz', status: { $ne: 'ended' } },
+      { status: 'ended', endedAt: new Date() }
+    );
+
+    res.json({ success: true, message: 'Quiz deleted successfully' });
+  } catch (err) {
+    console.error('Moderator delete quiz error:', err);
+    res.status(500).json({ error: 'Failed to delete quiz' });
+  }
+});
+
+// List all characters / avatars (View/Edit/Delete only - NO Create)
+app.get('/api/moderator/characters', async (req, res) => {
+  try {
+    const [characters, legacyAvatars] = await Promise.all([
+      AnimeCharacter.find().sort({ createdAt: -1 }).lean().catch(() => []),
+      Avatar.find().sort({ _id: -1 }).lean().catch(() => [])
+    ]);
+
+    const normalized = [
+      ...characters.map((c) => ({
+        _id: c._id,
+        kind: 'character',
+        name: c.name,
+        characterId: c.characterId,
+        animeName: c.animeName || 'Anime',
+        gender: c.gender,
+        svg: c.svg,
+        color: c.color,
+        active: c.active !== false
+      })),
+      ...legacyAvatars.map((a) => ({
+        _id: a._id,
+        kind: 'avatar',
+        name: a.name,
+        animeName: `Shape • ${a.shape}`,
+        color: a.color,
+        shape: a.shape,
+        active: a.active !== false
+      }))
+    ];
+
+    res.json(normalized);
+  } catch (err) {
+    console.error('Moderator list characters error:', err);
+    res.status(500).json({ error: 'Failed to load characters' });
+  }
+});
+
+// Edit existing character (Moderator can edit or delete, NOT create)
+app.put('/api/moderator/characters/:id', async (req, res) => {
+  try {
+    const { name, gender, active, color } = req.body;
+    const char = await AnimeCharacter.findById(req.params.id);
+    if (char) {
+      if (name && name.trim()) char.name = name.trim();
+      if (gender && ['male', 'female', 'other'].includes(gender)) char.gender = gender;
+      if (color && color.trim()) char.color = color.trim();
+      if (active !== undefined) char.active = Boolean(active);
+      await char.save();
+      return res.json(char);
+    }
+    const avatar = await Avatar.findById(req.params.id);
+    if (avatar) {
+      if (name && name.trim()) avatar.name = name.trim();
+      if (color && color.trim()) avatar.color = color.trim();
+      if (active !== undefined) avatar.active = Boolean(active);
+      await avatar.save();
+      return res.json(avatar);
+    }
+    return res.status(404).json({ error: 'Character not found' });
+  } catch (err) {
+    console.error('Moderator update character error:', err);
+    res.status(500).json({ error: 'Failed to update character' });
+  }
+});
+
+// Delete any avatar / character
+app.delete('/api/moderator/characters/:id', async (req, res) => {
+  try {
+    const charDeleted = await AnimeCharacter.findByIdAndDelete(req.params.id);
+    if (charDeleted) {
+      return res.json({ success: true, message: 'Character deleted successfully' });
+    }
+    const avatarDeleted = await Avatar.findByIdAndDelete(req.params.id);
+    if (avatarDeleted) {
+      return res.json({ success: true, message: 'Character deleted successfully' });
+    }
+    return res.status(404).json({ error: 'Character not found' });
+  } catch (err) {
+    console.error('Moderator delete character error:', err);
+    res.status(500).json({ error: 'Failed to delete character' });
   }
 });
 

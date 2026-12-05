@@ -56,8 +56,9 @@ function requireAuth(req, res, next) {
 
 function requireCreatorRole(req, res, next) {
   const role = (req.user?.role || '').toLowerCase();
+  const roles = Array.isArray(req.user?.roles) ? req.user.roles.map((r) => String(r).toLowerCase()) : [];
   const allowed = ['creator', 'principal', 'admin'];
-  if (!allowed.includes(role)) {
+  if (!allowed.includes(role) && !roles.some((r) => allowed.includes(r))) {
     return res.status(403).json({ error: 'Access denied: Creator privileges required' });
   }
   next();
@@ -509,6 +510,16 @@ app.get('/api/creator/anime-categories', requireDb, requireAuth, async (req, res
     res.json(cats);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch categories' });
+  }
+});
+
+// Read-only Master Vector Character Prompt for Creator
+app.get('/api/creator/character-prompt', requireDb, requireAuth, async (req, res) => {
+  try {
+    const doc = await Setting.findOne({ key: 'character_vector_prompt' }).lean();
+    res.json({ prompt: doc?.value || null });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load prompt' });
   }
 });
 

@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import CharacterAvatar from './components/CharacterAvatar';
 import StarBorder from './components/reactbits/StarBorder';
 import ShinyText from './components/reactbits/ShinyText';
-import Squares from './components/reactbits/Squares';
+import Hyperspeed from './components/reactbits/Hyperspeed';
 import PortalSwitcher from './components/PortalSwitcher';
 import {
   Palette,
@@ -24,7 +24,8 @@ import {
   X,
   UploadCloud,
   FileCode,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Menu
 } from 'lucide-react';
 
 const hyperspeedConfig = {
@@ -162,8 +163,9 @@ export default function App() {
         }
         const data = await res.json();
         const role = (data.user?.role || '').toLowerCase();
+        const roles = Array.isArray(data.user?.roles) ? data.user.roles.map((r) => String(r).toLowerCase()) : [];
         const allowedRoles = ['creator', 'principal', 'admin'];
-        if (allowedRoles.includes(role)) {
+        if (allowedRoles.includes(role) || roles.some((r) => allowedRoles.includes(r))) {
           setUser(data.user);
           localStorage.setItem('zync_token', currentToken);
           localStorage.setItem('zync_user', JSON.stringify(data.user));
@@ -186,6 +188,8 @@ export default function App() {
 
   // Active Tab: 'quizzes' | 'avatars'
   const [activeTab, setActiveTab] = useState('quizzes');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [masterPrompt, setMasterPrompt] = useState(MASTER_VECTOR_PROMPT);
 
   // Creator Quizzes & Guardrails
   const [quizzes, setQuizzes] = useState([]);
@@ -225,13 +229,20 @@ export default function App() {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [savingChar, setSavingChar] = useState(false);
 
-  // Load guardrails, quizzes, characters
+  // Load guardrails, quizzes, characters, and read-only prompt
   useEffect(() => {
     if (!token) return;
 
     fetch('/api/creator/guardrails', { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => res.json())
       .then((data) => setGuardrails(data))
+      .catch(() => {});
+
+    fetch('/api/creator/character-prompt', { headers: { Authorization: `Bearer ${token}` } })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.prompt) setMasterPrompt(data.prompt);
+      })
       .catch(() => {});
 
     loadQuizzes();
@@ -321,7 +332,7 @@ export default function App() {
   };
 
   const handleCopyPrompt = () => {
-    navigator.clipboard.writeText(MASTER_VECTOR_PROMPT);
+    navigator.clipboard.writeText(masterPrompt);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2000);
   };
@@ -549,6 +560,14 @@ export default function App() {
     } catch (err) {}
   };
 
+  const prevCreatorTabRef = useRef(activeTab);
+  useEffect(() => {
+    if (prevCreatorTabRef.current !== activeTab) {
+      prevCreatorTabRef.current = activeTab;
+      window.dispatchEvent(new CustomEvent('zync:warp', { detail: { duration: 550 } }));
+    }
+  }, [activeTab]);
+
   const allowedCreatorRoles = ['creator', 'principal', 'admin'];
   const userRole = (user?.role || '').toLowerCase();
 
@@ -570,15 +589,16 @@ export default function App() {
     return (
       <div className="min-h-screen bg-black flex items-center justify-center text-white font-mono text-sm">
         <div className="flex items-center gap-3">
-          <div className="w-5 h-5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
-          <span>Verifying Creator access...</span>
+          <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+          <ShinyText text="Loading..." speed={2.5} />
         </div>
       </div>
     );
   }
 
-  // 4. Final check after server verification
-  if (!user || !allowedCreatorRoles.includes((user.role || '').toLowerCase())) {
+  // Final check after server verification
+  const userRolesList = Array.isArray(user?.roles) ? user.roles.map((r) => String(r).toLowerCase()) : [];
+  if (!user || (!allowedCreatorRoles.includes((user.role || '').toLowerCase()) && !userRolesList.some((r) => allowedCreatorRoles.includes(r)))) {
     if (window.location.port === '5175') {
       window.location.href = `http://${window.location.hostname}:5172`;
     } else {
@@ -587,274 +607,276 @@ export default function App() {
     return null;
   }
 
-  // 2. Main Creator Portal View
   return (
     <div className="min-h-screen flex flex-col bg-black text-white relative overflow-hidden select-none">
-      {/* Universal Top Role-Based Portal Switcher */}
       <PortalSwitcher current="creator" currentUser={user} />
-      {/* React Bits: Squares Interactive Drift Grid (Cyan/Sky Aesthetic) */}
-      <Squares
-        direction="diagonal"
-        speed={0.35}
-        squareSize={44}
-        borderColor="rgba(255, 255, 255, 0.04)"
-        hoverFillColor="rgba(6, 182, 212, 0.22)"
-      />
 
-      {/* Ambient Top Spotlight */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[700px] bg-sky-500/10 rounded-full blur-[180px] pointer-events-none z-1" />
+      <Hyperspeed speed={1.35} warpSpeed={34} trailColor="#E4E4E7" />
 
-      {/* Top Navbar */}
-      <header className="relative z-10 h-16 flex items-center justify-between px-6 sm:px-8 bg-[#121214]/85 backdrop-blur-2xl border-b border-white/10">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center text-black shadow-md shadow-sky-500/30">
-              <Palette size={18} strokeWidth={2} />
-            </div>
-            <span className="text-lg font-black tracking-tight text-white flex items-center gap-1.5">
-              <ShinyText text="ZYNC" speed={3} />
-              <span className="text-xs font-mono font-bold tracking-widest uppercase px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                Creator
-              </span>
-            </span>
-          </div>
-
-          {/* Module Switcher: Quizzes | Avatars */}
-          <div className="flex bg-white/[0.05] p-1 rounded-2xl border border-white/10">
-            <button
-              onClick={() => setActiveTab('quizzes')}
-              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'quizzes'
-                  ? 'bg-gradient-to-r from-sky-400 to-indigo-500 text-black shadow-md font-black'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <HelpCircle size={14} />
-              <span>Quizzes</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('avatars')}
-              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'avatars'
-                  ? 'bg-gradient-to-r from-sky-400 to-indigo-500 text-black shadow-md font-black'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Palette size={14} />
-              <span>Avatars</span>
-            </button>
-          </div>
-        </div>
+      {/* Minimal Header */}
+      <header className="fixed top-0 left-0 right-0 z-40 h-16 flex items-center justify-between px-4 md:px-6 pointer-events-none">
+        <button
+          type="button"
+          onClick={() => setSidebarOpen((prev) => !prev)}
+          className="pointer-events-auto min-[900px]:hidden w-11 h-11 rounded-full flex items-center justify-center bg-transparent hover:bg-white/[0.08] border border-white/20 text-zinc-300 hover:text-white cursor-pointer"
+          aria-label="Toggle navigation"
+        >
+          <Menu size={18} strokeWidth={2} />
+        </button>
       </header>
 
+      {sidebarOpen && (
+        <div
+          className="min-[900px]:hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-40"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Clean Containerless Iconless Sidebar */}
+      <aside
+        className={`fixed top-16 bottom-0 left-0 w-[240px] bg-black/75 min-[900px]:bg-transparent backdrop-blur-2xl min-[900px]:backdrop-blur-none z-40 flex flex-col transition-transform duration-250 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full min-[900px]:translate-x-0'
+        }`}
+      >
+        <div className="min-[900px]:hidden flex items-center justify-end p-4">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="w-9 h-9 rounded-full flex items-center justify-center border border-white/20 text-zinc-300 hover:text-white cursor-pointer"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <nav className="flex-1 px-5 py-6 space-y-3 overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('quizzes');
+              setSidebarOpen(false);
+            }}
+            className={`w-full h-12 flex items-center justify-center rounded-full text-base transition-all duration-200 cursor-pointer ${
+              activeTab === 'quizzes'
+                ? 'bg-white/[0.1] text-white border border-white/35 font-bold'
+                : 'text-zinc-400 hover:text-white border border-white/10 hover:border-white/25 font-medium'
+            }`}
+          >
+            {activeTab === 'quizzes' ? <ShinyText text="Quizzes" speed={3} /> : <span>Quizzes</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('avatars');
+              setSidebarOpen(false);
+            }}
+            className={`w-full h-12 flex items-center justify-center rounded-full text-base transition-all duration-200 cursor-pointer ${
+              activeTab === 'avatars'
+                ? 'bg-white/[0.1] text-white border border-white/35 font-bold'
+                : 'text-zinc-400 hover:text-white border border-white/10 hover:border-white/25 font-medium'
+            }`}
+          >
+            {activeTab === 'avatars' ? <ShinyText text="Characters" speed={3} /> : <span>Characters</span>}
+          </button>
+        </nav>
+      </aside>
+
       {/* Main Content */}
-      <main className="flex-1 p-6 sm:p-8 max-w-6xl w-full mx-auto space-y-6 z-10 overflow-y-auto">
-        {/* TAB 1: QUIZZES */}
-        {activeTab === 'quizzes' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div>
-                <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">Quiz Studio</h1>
-                <p className="text-xs sm:text-sm text-neutral-400 mt-1 flex items-center gap-2 font-mono">
-                  <ShieldCheck size={14} className="text-sky-400" />
-                  <span>
-                    Admin Policy: Max {guardrails.maxQuestionDuration}s per question &bull; Max {guardrails.maxQuestionsCount} questions
-                  </span>
-                </p>
-              </div>
+      <main className="relative z-10 flex-1 min-[900px]:ml-[240px] pt-20 overflow-y-auto">
+        <div className="max-w-6xl p-6 sm:p-10 mx-auto w-full space-y-8">
+          {/* TAB 1: QUIZZES */}
+          {activeTab === 'quizzes' && (
+            <div key="tab-quizzes" className="space-y-8 zync-screen-enter">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <h1 className="text-4xl sm:text-5xl font-black tracking-tight">
+                  <ShinyText text="Quizzes" speed={3} />
+                </h1>
 
-              <StarBorder
-                as="button"
-                onClick={handleOpenCreateQuiz}
-                color="#38BDF8"
-                speed="3s"
-                className="cursor-pointer active:scale-95 transition-transform shadow-xl shadow-sky-500/20"
-              >
-                <div className="px-6 py-3 font-black text-sm tracking-wide text-white flex items-center gap-2">
-                  <Plus size={18} className="stroke-[3]" />
-                  <span>Create</span>
-                </div>
-              </StarBorder>
-            </div>
-
-            {/* Quizzes List */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {quizzes && quizzes.length > 0 ? (
-                quizzes.map((q) => (
-                  <div
-                    key={q._id}
-                    className="bg-white/[0.03] backdrop-blur-2xl rounded-3xl p-6 border border-white/10 hover:border-sky-500/40 transition shadow-2xl flex flex-col justify-between group space-y-5"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-1 rounded-full bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                          {q.categoryId?.name || 'General'}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleOpenEditQuiz(q)}
-                            className="p-1.5 text-neutral-500 hover:text-white transition rounded-lg hover:bg-white/10"
-                            title="Edit Quiz"
-                          >
-                            <Edit size={14} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteQuiz(q._id)}
-                            className="p-1.5 text-neutral-500 hover:text-rose-400 transition rounded-lg hover:bg-rose-500/10"
-                            title="Delete Quiz"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                      <h3 className="text-lg font-bold text-white group-hover:text-sky-300 transition line-clamp-1">
-                        {q.title}
-                      </h3>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-400 font-mono">
-                        <span className="flex items-center gap-1">
-                          <Clock size={13} />
-                          <span>{q.questions?.length || 0} Qs</span>
-                        </span>
-                        <span className="flex items-center gap-1 text-sky-300/90">
-                          <Timer size={13} />
-                          <span>{q.lobbyCountdown ?? 5}s start</span>
-                        </span>
-                        <span>{q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20}s / Q</span>
-                        <span>{q.resultsDuration ?? 6}s res</span>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs text-neutral-400 font-mono">
-                      <span>Author: {q.ownerId?.name || 'Creator'}</span>
-                      <button
-                        onClick={() => handleOpenEditQuiz(q)}
-                        className="text-sky-400 hover:text-sky-300 font-bold"
-                      >
-                        Edit
-                      </button>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="col-span-full py-16 text-center text-neutral-500 space-y-3">
-                  <HelpCircle size={36} className="mx-auto text-neutral-600" />
-                  <p className="text-sm">No quizzes created yet. Click Create above to design a quiz.</p>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: AVATARS */}
-        {activeTab === 'avatars' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div>
-                <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">Character Studio</h1>
-                <p className="text-xs sm:text-sm text-neutral-400 mt-1">
-                  Upload authentic .svg or .png vector characters with automated pedestals
-                </p>
-              </div>
-
-              <StarBorder
-                as="button"
-                onClick={() => setShowCharModal(true)}
-                color="#38BDF8"
-                speed="3s"
-                className="cursor-pointer active:scale-95 transition-transform shadow-xl shadow-sky-500/20"
-              >
-                <div className="px-6 py-3 font-black text-sm tracking-wide text-white flex items-center gap-2">
-                  <Plus size={18} className="stroke-[3]" />
-                  <span>Add Character</span>
-                </div>
-              </StarBorder>
-            </div>
-
-            {/* Master Vector Character Artist Prompt Card */}
-            <div className="bg-white/[0.03] backdrop-blur-2xl rounded-3xl p-6 border border-white/10 shadow-2xl space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center text-purple-300">
-                    <Sparkles size={16} />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-white">Master Vector Character Artist Prompt</h3>
-                    <p className="text-xs text-neutral-400">Copy this prompt into Stitch or external LLM to generate authentic character vector designs</p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCopyPrompt}
-                  className="h-10 px-5 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/15 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer active:scale-95"
+                <StarBorder
+                  as="button"
+                  onClick={handleOpenCreateQuiz}
+                  color="#E4E4E7"
+                  speed="3.5s"
+                  className="cursor-pointer active:scale-95 transition-transform"
+                  innerClassName="h-12 px-7 font-bold text-sm text-white flex items-center gap-2"
                 >
-                  {copiedPrompt ? <Check size={15} className="text-emerald-400" /> : <Copy size={15} />}
-                  <span>{copiedPrompt ? 'Copied!' : 'Copy'}</span>
-                </button>
+                  <Plus size={16} />
+                  <ShinyText text="Create Quiz" speed={3} />
+                </StarBorder>
               </div>
 
-              <div className="bg-black/50 rounded-2xl p-4 border border-white/5 font-mono text-xs text-neutral-300 max-h-48 overflow-y-auto leading-relaxed select-all">
-                {MASTER_VECTOR_PROMPT}
-              </div>
-            </div>
-
-            {/* Characters Roster Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {characters && characters.length > 0 ? (
-                characters.map((char) => {
-                  const charMap = { [char.characterId]: char };
-                  return (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {quizzes && quizzes.length > 0 ? (
+                  quizzes.map((q) => (
                     <div
-                      key={char._id}
-                      className="bg-white/[0.03] backdrop-blur-2xl rounded-3xl p-4 border border-white/10 hover:border-sky-500/40 transition shadow-2xl flex flex-col items-center justify-between text-center relative group"
+                      key={q._id}
+                      className="bg-white/[0.02] hover:bg-white/[0.045] backdrop-blur-md rounded-3xl p-6 transition flex flex-col justify-between group space-y-5"
                     >
-                      <button
-                        onClick={() => handleDeleteCharacter(char._id)}
-                        className="absolute top-3 right-3 p-1.5 rounded-lg bg-black/40 text-neutral-500 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition"
-                        title="Delete character"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-
-                      <div className="py-2">
-                        <CharacterAvatar
-                          config={{ presetOutfit: char.characterId }}
-                          mode="bust"
-                          size={72}
-                          characterRegistry={charMap}
-                        />
-                      </div>
-
-                      <div className="w-full mt-2">
-                        <div className="text-sm font-bold text-white truncate">{char.name}</div>
-                        <div className="text-[10px] text-sky-400 font-mono uppercase truncate mt-0.5">
-                          {char.animeName || 'Anime Universe'}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-mono uppercase tracking-wider font-semibold px-3 py-1 rounded-full bg-white/[0.06] text-zinc-300">
+                            {q.categoryId?.name || 'General'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditQuiz(q)}
+                              className="w-8 h-8 rounded-full border border-white/15 hover:border-white/45 text-zinc-300 hover:text-white flex items-center justify-center transition cursor-pointer"
+                              title="Edit Quiz"
+                            >
+                              <Edit size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteQuiz(q._id)}
+                              className="w-8 h-8 rounded-full border border-white/15 hover:border-white/45 text-zinc-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+                              title="Delete Quiz"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </div>
+                        <h3 className="text-xl font-bold line-clamp-1">
+                          <ShinyText text={q.title} speed={3.5} />
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400 font-mono">
+                          <span>{q.questions?.length || 0} Qs</span>
+                          <span>{q.lobbyCountdown ?? 5}s start</span>
+                          <span>{q.questionTimeLimit || q.questions?.[0]?.timeLimit || 20}s / Q</span>
+                          <span>{q.resultsDuration ?? 6}s results</span>
                         </div>
                       </div>
+
+                      <div className="pt-2 flex items-center justify-between">
+                        <span className="text-xs text-zinc-400">{q.ownerId?.name || 'Creator'}</span>
+                        <StarBorder
+                          as="button"
+                          type="button"
+                          onClick={() => handleOpenEditQuiz(q)}
+                          color="#E4E4E7"
+                          speed="4s"
+                          className="cursor-pointer active:scale-95"
+                          innerClassName="h-9 px-5 text-xs font-bold text-white flex items-center"
+                        >
+                          <ShinyText text="Edit" speed={3} />
+                        </StarBorder>
+                      </div>
                     </div>
-                  );
-                })
-              ) : (
-                <div className="col-span-full py-16 text-center text-neutral-500 text-sm">
-                  No characters added yet.
-                </div>
-              )}
+                  ))
+                ) : (
+                  <div className="col-span-full py-16 text-center text-zinc-500 text-sm">
+                    No quizzes created yet.
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {/* TAB 2: CHARACTERS */}
+          {activeTab === 'avatars' && (
+            <div key="tab-avatars" className="space-y-8 zync-screen-enter">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <h1 className="text-4xl sm:text-5xl font-black tracking-tight">
+                  <ShinyText text="Characters" speed={3} />
+                </h1>
+
+                <StarBorder
+                  as="button"
+                  onClick={() => setShowCharModal(true)}
+                  color="#E4E4E7"
+                  speed="3.5s"
+                  className="cursor-pointer active:scale-95 transition-transform"
+                  innerClassName="h-12 px-7 font-bold text-sm text-white flex items-center gap-2"
+                >
+                  <Plus size={16} />
+                  <ShinyText text="Add Character" speed={3} />
+                </StarBorder>
+              </div>
+
+              {/* Character Prompt Region (Containerless) */}
+              <div className="bg-white/[0.02] backdrop-blur-md rounded-3xl p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2">
+                  <h3 className="text-base font-bold">
+                    <ShinyText text="Character Vector Prompt" speed={3.2} />
+                  </h3>
+
+                  <StarBorder
+                    as="button"
+                    type="button"
+                    onClick={handleCopyPrompt}
+                    color="#E4E4E7"
+                    speed="3.8s"
+                    className="cursor-pointer active:scale-95"
+                    innerClassName="h-9 px-5 text-xs font-bold text-white flex items-center gap-1.5"
+                  >
+                    {copiedPrompt ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedPrompt ? 'Copied' : 'Copy'}</span>
+                  </StarBorder>
+                </div>
+
+                <div className="bg-black/40 rounded-2xl p-4 font-mono text-xs text-zinc-300 max-h-44 overflow-y-auto leading-relaxed whitespace-pre-wrap select-all">
+                  {masterPrompt}
+                </div>
+              </div>
+
+              {/* Characters Roster Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+                {characters && characters.length > 0 ? (
+                  characters.map((char) => {
+                    const charMap = { [char.characterId]: char };
+                    return (
+                      <div
+                        key={char._id}
+                        className="bg-white/[0.02] hover:bg-white/[0.05] backdrop-blur-md rounded-3xl p-4 transition flex flex-col items-center justify-between text-center relative group"
+                      >
+                        <button
+                          onClick={() => handleDeleteCharacter(char._id)}
+                          className="absolute top-3 right-3 w-7 h-7 rounded-full border border-white/20 text-zinc-400 hover:text-white opacity-0 group-hover:opacity-100 transition flex items-center justify-center cursor-pointer"
+                          title="Delete character"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+
+                        <div className="py-2">
+                          <CharacterAvatar
+                            config={{ presetOutfit: char.characterId }}
+                            mode="bust"
+                            size={76}
+                            characterRegistry={charMap}
+                          />
+                        </div>
+
+                        <div className="w-full mt-2">
+                          <div className="text-sm font-bold text-white truncate">{char.name}</div>
+                          <div className="text-[10px] text-zinc-400 font-mono uppercase truncate mt-0.5">
+                            {char.animeName || 'Category'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="col-span-full py-16 text-center text-zinc-500 text-sm">
+                    No characters added yet.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </main>
 
       {/* Modal: Create / Edit Quiz */}
       {showQuizModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl overflow-y-auto">
-          <div className="bg-[#121214] border border-white/10 rounded-3xl p-6 sm:p-8 max-w-2xl w-full space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <h2 className="text-xl font-bold text-white">
-                {editingQuizId ? 'Edit Quiz' : 'Create New Quiz'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-2xl overflow-y-auto">
+          <div className="bg-white/[0.03] border border-white/15 backdrop-blur-3xl rounded-3xl p-6 sm:p-8 max-w-2xl w-full space-y-6 shadow-2xl relative my-8">
+            <div className="flex items-center justify-between pb-2">
+              <h2 className="text-xl font-bold">
+                <ShinyText text={editingQuizId ? 'Edit Quiz' : 'Create Quiz'} speed={3} />
               </h2>
               <button
                 onClick={() => setShowQuizModal(false)}
-                className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-neutral-400 hover:text-white"
+                className="w-9 h-9 rounded-full border border-white/20 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -862,63 +884,62 @@ export default function App() {
 
             <form onSubmit={handleSaveQuiz} className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase text-neutral-400">Title</label>
+                <label className="text-xs font-mono uppercase text-zinc-400">Title</label>
                 <input
                   type="text"
-                  placeholder="e.g. Advanced Distributed Systems"
+                  placeholder="Quiz title"
                   value={quizTitle}
                   onChange={(e) => setQuizTitle(e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-sky-400"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-white focus:outline-none focus:border-white/50"
                   required
                 />
               </div>
 
               {/* Universal Quiz Timers */}
-              <div className="p-4 rounded-2xl bg-sky-500/[0.06] border border-sky-400/20 space-y-3">
+              <div className="p-4 rounded-2xl bg-white/[0.025] space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
-                    <Timer size={14} />
-                    <span>Universal Quiz Timers</span>
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-white">
+                    Timers
                   </span>
-                  <span className="text-[11px] font-mono text-neutral-400">
-                    Applied uniformly to all {questions.length} / {guardrails.maxQuestionsCount || 50} questions
+                  <span className="text-[11px] font-mono text-zinc-400">
+                    {questions.length} / {guardrails.maxQuestionsCount || 50} questions
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-mono uppercase text-neutral-400">Start Countdown (s)</label>
+                    <label className="text-[11px] font-mono uppercase text-zinc-400">Start (s)</label>
                     <input
                       type="number"
                       min="0"
                       max="60"
                       value={quizLobbyCountdown}
                       onChange={(e) => setQuizLobbyCountdown(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                      className="w-full h-11 px-3.5 rounded-2xl bg-white/[0.04] border border-white/15 text-white text-sm font-mono focus:outline-none focus:border-white/50"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-mono uppercase text-neutral-400">Each Question (s)</label>
+                    <label className="text-[11px] font-mono uppercase text-zinc-400">Question (s)</label>
                     <input
                       type="number"
                       min="5"
                       max={guardrails.maxQuestionDuration || 120}
                       value={quizQuestionTime}
                       onChange={(e) => setQuizQuestionTime(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                      className="w-full h-11 px-3.5 rounded-2xl bg-white/[0.04] border border-white/15 text-white text-sm font-mono focus:outline-none focus:border-white/50"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-mono uppercase text-neutral-400">Results Screen (s)</label>
+                    <label className="text-[11px] font-mono uppercase text-zinc-400">Results (s)</label>
                     <input
                       type="number"
                       min="2"
                       max="60"
                       value={quizResultsDuration}
                       onChange={(e) => setQuizResultsDuration(e.target.value)}
-                      className="w-full h-11 px-3.5 rounded-xl bg-black/40 border border-white/10 text-white text-sm font-mono focus:outline-none focus:border-sky-400"
+                      className="w-full h-11 px-3.5 rounded-2xl bg-white/[0.04] border border-white/15 text-white text-sm font-mono focus:outline-none focus:border-white/50"
                     />
                   </div>
                 </div>
@@ -930,26 +951,30 @@ export default function App() {
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider font-mono">
                     Questions ({questions.length})
                   </h3>
-                  <button
+                  <StarBorder
+                    as="button"
                     type="button"
                     onClick={handleAddQuestion}
-                    className="px-3 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-xs font-bold transition flex items-center gap-1"
+                    color="#E4E4E7"
+                    speed="4s"
+                    className="cursor-pointer"
+                    innerClassName="h-9 px-4 text-xs font-bold text-white flex items-center gap-1.5"
                   >
                     <Plus size={14} />
                     <span>Add Question</span>
-                  </button>
+                  </StarBorder>
                 </div>
 
                 <div className="space-y-4 max-h-72 overflow-y-auto pr-1">
                   {questions.map((q, qIdx) => (
-                    <div key={qIdx} className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3">
+                    <div key={qIdx} className="p-4 rounded-2xl bg-white/[0.02] space-y-3">
                       <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs font-bold text-sky-400">Question #{qIdx + 1}</span>
+                        <span className="font-mono text-xs font-bold text-white">Question #{qIdx + 1}</span>
                         {questions.length > 1 && (
                           <button
                             type="button"
                             onClick={() => handleRemoveQuestion(qIdx)}
-                            className="text-neutral-500 hover:text-rose-400 p-1"
+                            className="text-zinc-400 hover:text-white p-1 cursor-pointer"
                             title="Remove question"
                           >
                             <Trash2 size={14} />
@@ -959,14 +984,14 @@ export default function App() {
 
                       <input
                         type="text"
-                        placeholder="Enter question text..."
+                        placeholder="Question text"
                         value={q.text}
                         onChange={(e) => {
                           const updated = [...questions];
                           updated[qIdx].text = e.target.value;
                           setQuestions(updated);
                         }}
-                        className="w-full h-10 px-3 rounded-lg bg-white/5 border border-white/10 text-white text-sm focus:outline-none focus:border-sky-400"
+                        className="w-full h-10 px-3 rounded-xl bg-white/[0.04] border border-white/15 text-white text-sm focus:outline-none focus:border-white/50"
                         required
                       />
 
@@ -982,8 +1007,8 @@ export default function App() {
                                 updated[qIdx].correctIndex = optIdx;
                                 setQuestions(updated);
                               }}
-                              className="accent-sky-400 cursor-pointer"
-                              title="Mark as correct answer"
+                              className="accent-white cursor-pointer"
+                              title="Correct option"
                             />
                             <input
                               type="text"
@@ -994,7 +1019,7 @@ export default function App() {
                                 updated[qIdx].options[optIdx] = e.target.value;
                                 setQuestions(updated);
                               }}
-                              className="flex-1 h-9 px-3 rounded-lg bg-white/5 border border-white/10 text-white text-xs focus:outline-none focus:border-sky-400"
+                              className="flex-1 h-9 px-3 rounded-xl bg-white/[0.04] border border-white/15 text-white text-xs focus:outline-none focus:border-white/50"
                               required={optIdx < 2}
                             />
                           </div>
@@ -1005,20 +1030,24 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="pt-4 flex justify-end gap-3 border-t border-white/10">
+              <div className="pt-4 flex justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setShowQuizModal(false)}
-                  className="h-12 px-6 rounded-xl bg-white/5 hover:bg-white/10 text-white text-xs font-bold"
+                  className="h-11 px-6 rounded-full border border-white/20 text-zinc-300 hover:text-white text-xs font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
+                <StarBorder
+                  as="button"
                   type="submit"
-                  className="h-12 px-8 rounded-xl bg-sky-400 hover:bg-sky-300 text-black font-extrabold text-xs shadow-lg shadow-sky-400/20"
+                  color="#FFFFFF"
+                  speed="3.5s"
+                  className="cursor-pointer"
+                  innerClassName="h-11 px-8 text-xs font-bold text-white flex items-center justify-center"
                 >
                   Save Quiz
-                </button>
+                </StarBorder>
               </div>
             </form>
           </div>
@@ -1027,13 +1056,15 @@ export default function App() {
 
       {/* Modal: Add Character Avatar */}
       {showCharModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl overflow-y-auto">
-          <div className="bg-[#121214] border border-white/10 rounded-3xl p-6 sm:p-8 max-w-lg w-full space-y-6 shadow-2xl relative my-8">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <h2 className="text-xl font-bold text-white">Add Character Avatar</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-2xl overflow-y-auto">
+          <div className="bg-white/[0.03] border border-white/15 backdrop-blur-3xl rounded-3xl p-6 sm:p-8 max-w-lg w-full space-y-6 shadow-2xl relative my-8">
+            <div className="flex items-center justify-between pb-2">
+              <h2 className="text-xl font-bold">
+                <ShinyText text="Add Character" speed={3} />
+              </h2>
               <button
                 onClick={() => setShowCharModal(false)}
-                className="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-neutral-400 hover:text-white"
+                className="w-9 h-9 rounded-full border border-white/20 flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1041,37 +1072,35 @@ export default function App() {
 
             <form onSubmit={handleSaveCharacter} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase text-neutral-400">Character Name</label>
+                <label className="text-xs font-mono uppercase text-zinc-400">Character Name</label>
                 <input
                   type="text"
-                  placeholder="e.g. Goku, Naruto, Pikachu"
+                  placeholder="Character name"
                   value={charName}
                   onChange={(e) => setCharName(e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-sky-400"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-white focus:outline-none focus:border-white/50"
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase text-neutral-400">Anime Universe</label>
+                <label className="text-xs font-mono uppercase text-zinc-400">Category</label>
                 <input
                   type="text"
-                  placeholder="e.g. Dragon Ball, Naruto Shippuden, Pokemon"
+                  placeholder="Category name"
                   value={charAnimeName}
                   onChange={(e) => setCharAnimeName(e.target.value)}
-                  className="w-full h-12 px-4 rounded-xl bg-white/5 border border-white/10 text-white focus:outline-none focus:border-sky-400"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-white focus:outline-none focus:border-white/50"
                   required
                 />
               </div>
 
-              {/* Graphic Upload Section (.svg & .png only) */}
               <div className="space-y-1.5">
-                <label className="text-xs font-mono uppercase text-neutral-400 flex items-center justify-between">
-                  <span>Vector Graphic (.svg or .png only)</span>
-                  <span className="text-[10px] text-sky-400">Automated pedestal</span>
+                <label className="text-xs font-mono uppercase text-zinc-400">
+                  Vector Graphic (.svg or .png)
                 </label>
 
-                <div className="border-2 border-dashed border-white/15 rounded-2xl p-6 text-center hover:border-sky-400/50 transition cursor-pointer relative bg-white/[0.02]">
+                <div className="border-2 border-dashed border-white/20 rounded-2xl p-6 text-center hover:border-white/50 transition cursor-pointer relative bg-white/[0.02]">
                   <input
                     type="file"
                     accept=".svg,.png,image/svg+xml,image/png"
@@ -1079,49 +1108,49 @@ export default function App() {
                     className="absolute inset-0 opacity-0 cursor-pointer"
                   />
                   <div className="flex flex-col items-center justify-center space-y-2 pointer-events-none">
-                    <UploadCloud size={32} className="text-sky-400" />
-                    <p className="text-xs font-bold text-white">Click or drag .svg or .png file here</p>
-                    <p className="text-[10px] text-neutral-400">Accepts pure SVG code or high-res transparent PNG</p>
+                    <UploadCloud size={28} className="text-white" />
+                    <p className="text-xs font-bold text-white">Select .svg or .png file</p>
                   </div>
                 </div>
               </div>
 
-              {/* Live Preview Area (Pedestal automated) */}
               {charSvgCode && (
-                <div className="p-4 rounded-2xl bg-black/60 border border-white/10 flex flex-col items-center justify-center relative overflow-hidden">
-                  <span className="text-[10px] font-mono uppercase text-neutral-500 mb-2">Graphic Preview</span>
-                  {/* Automated Ground Pedestal Glow */}
-                  <div className="w-32 h-6 bg-sky-500/20 rounded-full blur-md" />
+                <div className="p-4 rounded-2xl bg-black/50 flex flex-col items-center justify-center relative overflow-hidden">
+                  <div className="w-32 h-6 bg-white/15 rounded-full blur-md" />
                   {charImagePreview ? (
                     <img
                       src={charImagePreview}
                       alt="Preview"
-                      className="w-24 h-28 object-contain drop-shadow-xl"
+                      className="w-24 h-28 object-contain"
                     />
                   ) : (
                     <div
-                      className="w-24 h-28 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain drop-shadow-xl"
+                      className="w-24 h-28 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain"
                       dangerouslySetInnerHTML={{ __html: charSvgCode }}
                     />
                   )}
                 </div>
               )}
 
-              <div className="pt-4 flex justify-end gap-3 border-t border-white/10">
+              <div className="pt-4 flex justify-end gap-3">
                 <button
                   type="button"
                   onClick={() => setShowCharModal(false)}
-                  className="h-12 px-6 rounded-xl bg-white/5 hover:bg-white/10 text-white text-xs font-bold"
+                  className="h-11 px-6 rounded-full border border-white/20 text-zinc-300 hover:text-white text-xs font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
-                <button
+                <StarBorder
+                  as="button"
                   type="submit"
                   disabled={savingChar}
-                  className="h-12 px-8 rounded-xl bg-sky-400 hover:bg-sky-300 text-black font-extrabold text-xs shadow-lg shadow-sky-400/20 transition cursor-pointer active:scale-95"
+                  color="#FFFFFF"
+                  speed="3.5s"
+                  className="cursor-pointer"
+                  innerClassName="h-11 px-8 text-xs font-bold text-white flex items-center justify-center"
                 >
                   {savingChar ? 'Confirming...' : 'Confirm'}
-                </button>
+                </StarBorder>
               </div>
             </form>
           </div>

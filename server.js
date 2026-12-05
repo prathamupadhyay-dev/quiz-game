@@ -61,6 +61,21 @@ connectDB();
 // Import shared User model
 const User = require('./admin/server/models/User');
 
+function normalizeCanonicalRole(r) {
+  const val = String(r || 'user').toLowerCase().trim();
+  if (val === 'student') return 'user';
+  if (val === 'teacher') return 'presentor';
+  if (val === 'principal') return 'creator';
+  return ['user', 'presentor', 'creator', 'moderator', 'admin'].includes(val) ? val : 'user';
+}
+
+function getEffectiveRoles(user) {
+  const rawList = Array.isArray(user?.roles) && user.roles.length > 0
+    ? user.roles
+    : [user?.role || 'user'];
+  return Array.from(new Set(rawList.map(normalizeCanonicalRole)));
+}
+
 // Universal Health check
 app.get(['/api/health', '/health'], (req, res) => {
   res.json({
@@ -101,11 +116,15 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
     user.lastOnline = new Date();
     await user.save().catch(() => {});
 
+    const effectiveRoles = getEffectiveRoles(user);
+    const primaryRole = normalizeCanonicalRole(user.role);
+
     const token = jwt.sign(
       {
         userId: user._id,
         id: user._id,
-        role: user.role,
+        role: primaryRole,
+        roles: effectiveRoles,
         username: user.username
       },
       JWT_SECRET,
@@ -117,7 +136,8 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
       _id: user._id,
       username: user.username,
       name: user.name,
-      role: user.role,
+      role: primaryRole,
+      roles: effectiveRoles,
       avatarConfig: user.avatarConfig,
       access: user.access
     };
@@ -170,6 +190,7 @@ app.post(['/api/auth/register', '/auth/register'], async (req, res) => {
       name: cleanUsername,
       passwordHash,
       role: 'user',
+      roles: ['user'],
       avatarConfig: {
         skinColor: '#F5C7A9',
         hairStyle: 'curly',
@@ -191,6 +212,7 @@ app.post(['/api/auth/register', '/auth/register'], async (req, res) => {
         userId: newUser._id,
         id: newUser._id,
         role: newUser.role,
+        roles: ['user'],
         username: newUser.username
       },
       JWT_SECRET,
@@ -203,6 +225,7 @@ app.post(['/api/auth/register', '/auth/register'], async (req, res) => {
       username: newUser.username,
       name: newUser.name,
       role: newUser.role,
+      roles: ['user'],
       avatarConfig: newUser.avatarConfig,
       access: newUser.access
     };
@@ -238,12 +261,14 @@ app.get(['/api/auth/me', '/auth/me'], async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
+    const effectiveRoles = getEffectiveRoles(user);
     const userPayload = {
       id: user._id,
       _id: user._id,
       username: user.username,
       name: user.name,
-      role: user.role,
+      role: normalizeCanonicalRole(user.role),
+      roles: effectiveRoles,
       avatarConfig: user.avatarConfig,
       access: user.access
     };
@@ -326,12 +351,14 @@ app.post(['/api/auth/change-username', '/auth/change-username'], async (req, res
     user.name = clean;
     await user.save();
 
+    const effectiveRoles = getEffectiveRoles(user);
     const userPayload = {
       id: user._id,
       _id: user._id,
       username: user.username,
       name: user.name,
-      role: user.role,
+      role: normalizeCanonicalRole(user.role),
+      roles: effectiveRoles,
       avatarConfig: user.avatarConfig,
       access: user.access
     };

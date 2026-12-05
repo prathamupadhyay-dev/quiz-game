@@ -1,26 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
-import {
-  Users,
-  HelpCircle,
-  Presentation,
-  Gamepad2,
-  UserCheck,
-  Shield,
-  GraduationCap,
-  Sparkles,
-  ArrowRight,
-  Clock
-} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
 import LoadingState from '../components/LoadingState';
 import ErrorState from '../components/ErrorState';
 import Badge from '../components/Badge';
+import StarBorder from '../components/reactbits/StarBorder';
+import ShinyText from '../components/reactbits/ShinyText';
 
 export default function DashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const navigate = useNavigate();
 
   const fetchDashboard = async () => {
     try {
@@ -38,13 +30,12 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchDashboard();
-    // Live polling every 1000ms
     const interval = setInterval(fetchDashboard, 1000);
     return () => clearInterval(interval);
   }, []);
 
   if (loading && !data) {
-    return <LoadingState message="Loading dashboard statistics" />;
+    return <LoadingState message="Loading dashboard" />;
   }
 
   if (error && !data) {
@@ -55,179 +46,125 @@ export default function DashboardPage() {
   const userRoles = counts?.usersByRole || {};
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-250">
-      {/* Header */}
+    <div className="space-y-10">
       <div>
-        <h1 className="text-large-title text-label">Dashboard</h1>
-        <p className="text-subheadline text-label-2 mt-1">
-          Overview of platform users, resources, and live activity
-        </p>
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tight">
+          <ShinyText text="Dashboard" speed={3} />
+        </h1>
       </div>
 
-      {/* Main Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Users */}
-        <div className="content-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-label-2 mb-3">
-            <span className="text-subheadline font-medium">Total users</span>
-            <Users size={20} strokeWidth={1.75} className="text-accent" />
+      {/* Main Metrics (Containerless Floating Glass) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+        <div className="p-6 rounded-3xl bg-white/[0.02] hover:bg-white/[0.045] backdrop-blur-md transition flex flex-col justify-between gap-3">
+          <span className="text-sm font-medium text-zinc-400">Total Users</span>
+          <div className="text-4xl font-black font-rounded-num">
+            <ShinyText text={String(counts?.totalUsers || 0)} speed={3} />
           </div>
-          <div className="text-title font-rounded-num text-label">{counts?.totalUsers || 0}</div>
-          <span className="text-footnote text-label-3 mt-2">Registered platform accounts</span>
         </div>
 
-        {/* Currently Online */}
-        <div className="content-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-label-2 mb-3">
-            <span className="text-subheadline font-medium">Currently online</span>
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34D399]" />
+        <div className="p-6 rounded-3xl bg-white/[0.02] hover:bg-white/[0.045] backdrop-blur-md transition flex flex-col justify-between gap-3">
+          <span className="text-sm font-medium text-zinc-400">Online</span>
+          <div className="text-4xl font-black font-rounded-num">
+            <ShinyText text={String(counts?.currentlyOnline || 1)} speed={3} />
           </div>
-          <div className="text-title font-rounded-num text-emerald-400">{counts?.currentlyOnline || 1}</div>
-          <span className="text-footnote text-label-3 mt-2">Active connected users</span>
         </div>
 
-        {/* Currently in Quiz */}
-        <div className="content-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-label-2 mb-3">
-            <span className="text-subheadline font-medium">Currently in quiz</span>
-            <Gamepad2 size={20} strokeWidth={1.75} className="text-sky-400" />
+        <div className="p-6 rounded-3xl bg-white/[0.02] hover:bg-white/[0.045] backdrop-blur-md transition flex flex-col justify-between gap-3">
+          <span className="text-sm font-medium text-zinc-400">Total Games</span>
+          <div className="text-4xl font-black font-rounded-num">
+            <ShinyText text={String(counts?.games || 0)} speed={3} />
           </div>
-          <div className="text-title font-rounded-num text-sky-400">{counts?.currentlyInQuiz || 0}</div>
-          <span className="text-footnote text-label-3 mt-2">Live participating players</span>
-        </div>
-
-        {/* Total Games */}
-        <div className="content-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between text-label-2 mb-3">
-            <span className="text-subheadline font-medium">Total games</span>
-            <Gamepad2 size={20} strokeWidth={1.75} className="text-green" />
-          </div>
-          <div className="text-title font-rounded-num text-label">{counts?.games || 0}</div>
-          <span className="text-footnote text-label-3 mt-2">
-            {counts?.players || 0} total joined players
-          </span>
         </div>
       </div>
 
-      {/* Users By Role Breakdown */}
-      <div>
-        <h2 className="text-title text-label mb-4">Users by role</h2>
+      {/* Users By Role */}
+      <div className="space-y-4">
+        <h2 className="text-xl font-bold">
+          <ShinyText text="Roles" speed={3.2} />
+        </h2>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-          {/* Admin */}
-          <div className="content-card p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Shield size={16} strokeWidth={1.75} className="text-accent" />
-              <span className="text-subheadline text-label-2">Administrators</span>
+          {[
+            { label: 'Administrators', value: userRoles.admin || 0 },
+            { label: 'Creators', value: userRoles.creator || userRoles.principal || 0 },
+            { label: 'Presenters', value: userRoles.presentor || userRoles.teacher || 0 },
+            { label: 'Moderators', value: userRoles.moderator || 0 },
+            { label: 'Users', value: userRoles.user || userRoles.student || 0 }
+          ].map((role) => (
+            <div key={role.label} className="p-5 rounded-3xl bg-white/[0.02] hover:bg-white/[0.045] backdrop-blur-md transition space-y-2">
+              <div className="text-xs font-medium text-zinc-400">{role.label}</div>
+              <div className="text-2xl font-bold font-rounded-num text-white">{role.value}</div>
             </div>
-            <div className="text-title font-rounded-num text-label">{userRoles.admin || 0}</div>
-          </div>
-
-          {/* Creator */}
-          <div className="content-card p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Sparkles size={16} strokeWidth={1.75} className="text-amber-400" />
-              <span className="text-subheadline text-label-2">Creators</span>
-            </div>
-            <div className="text-title font-rounded-num text-label">{userRoles.creator || userRoles.principal || 0}</div>
-          </div>
-
-          {/* Presentor */}
-          <div className="content-card p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <GraduationCap size={16} strokeWidth={1.75} className="text-emerald-400" />
-              <span className="text-subheadline text-label-2">Presenters</span>
-            </div>
-            <div className="text-title font-rounded-num text-label">{userRoles.presentor || userRoles.teacher || 0}</div>
-          </div>
-
-          {/* Moderator */}
-          <div className="content-card p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <UserCheck size={16} strokeWidth={1.75} className="text-indigo-400" />
-              <span className="text-subheadline text-label-2">Moderators</span>
-            </div>
-            <div className="text-title font-rounded-num text-label">{userRoles.moderator || 0}</div>
-          </div>
-
-          {/* User / Student */}
-          <div className="content-card p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Users size={16} strokeWidth={1.75} className="text-sky-400" />
-              <span className="text-subheadline text-label-2">Users</span>
-            </div>
-            <div className="text-title font-rounded-num text-label">{userRoles.user || userRoles.student || 0}</div>
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* Latest Games */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-title text-label">Recent games</h2>
-            <p className="text-subheadline text-label-2">Latest classroom quiz and slides sessions</p>
-          </div>
-          <Link
-            to="/games"
-            className="btn-motion text-subheadline text-accent hover:underline flex items-center gap-1 font-medium"
+      {/* Recent Games */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-xl font-bold">
+            <ShinyText text="Recent Games" speed={3.2} />
+          </h2>
+          <StarBorder
+            as="button"
+            type="button"
+            onClick={() => navigate('/games')}
+            color="#E4E4E7"
+            speed="3.8s"
+            className="cursor-pointer active:scale-95 transition-transform"
+            innerClassName="h-10 px-6 flex items-center gap-2 text-sm font-bold text-white"
           >
-            <span>View all games</span>
-            <ArrowRight size={16} strokeWidth={1.75} />
-          </Link>
+            <ShinyText text="View all games" speed={3} />
+            <ArrowRight size={15} />
+          </StarBorder>
         </div>
 
         {latestGames.length === 0 ? (
-          <div className="content-card p-8 text-center text-label-2 text-subheadline">
-            No games have been initiated yet.
+          <div className="p-10 text-center text-zinc-400 text-sm rounded-3xl bg-white/[0.02]">
+            No games yet.
           </div>
         ) : (
-          <div className="content-card overflow-hidden">
+          <div className="rounded-3xl bg-white/[0.02] backdrop-blur-md overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-separator/40 text-footnote text-label-2 bg-surface-2/40">
-                    <th className="py-3 px-4 font-medium">Type</th>
-                    <th className="py-3 px-4 font-medium">PIN</th>
-                    <th className="py-3 px-4 font-medium">Status</th>
-                    <th className="py-3 px-4 font-medium">Host</th>
-                    <th className="py-3 px-4 font-medium text-right">Players</th>
-                    <th className="py-3 px-4 font-medium text-right">Action</th>
+                  <tr className="text-xs uppercase tracking-wider text-zinc-400">
+                    <th className="py-4 px-5 font-semibold">Quiz</th>
+                    <th className="py-4 px-4 font-semibold">PIN</th>
+                    <th className="py-4 px-4 font-semibold">Status</th>
+                    <th className="py-4 px-4 font-semibold">Host</th>
+                    <th className="py-4 px-4 font-semibold text-right">Players</th>
+                    <th className="py-4 px-5 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-separator/20">
+                <tbody className="divide-y divide-white/[0.04]">
                   {latestGames.map((game) => (
-                    <tr key={game._id} className="h-11 hover:bg-white/[0.02] transition-colors">
-                      <td className="py-2.5 px-4 text-subheadline capitalize font-medium text-label">
-                        {game.type}
+                    <tr key={game._id} className="h-14 hover:bg-white/[0.03] transition-colors">
+                      <td className="py-3.5 px-5 text-sm font-semibold text-white">
+                        {game.quizTitle || game.refTitle || game.type}
                       </td>
-                      <td className="py-2.5 px-4 text-subheadline font-rounded-num text-accent font-semibold tracking-wider">
+                      <td className="py-3.5 px-4 text-sm font-mono font-bold text-zinc-200 tracking-wider">
                         {game.pin}
                       </td>
-                      <td className="py-2.5 px-4 text-subheadline">
-                        <Badge
-                          variant={
-                            game.status === 'live' || game.status === 'question'
-                              ? 'green'
-                              : game.status === 'lobby'
-                              ? 'blue'
-                              : 'neutral'
-                          }
-                        >
-                          {game.status}
-                        </Badge>
+                      <td className="py-3.5 px-4">
+                        <Badge variant="neutral">{game.status}</Badge>
                       </td>
-                      <td className="py-2.5 px-4 text-subheadline text-label-2">{game.hostName}</td>
-                      <td className="py-2.5 px-4 text-subheadline font-rounded-num text-right text-label">
+                      <td className="py-3.5 px-4 text-sm text-zinc-300">{game.hostName}</td>
+                      <td className="py-3.5 px-4 text-sm font-rounded-num text-right text-white font-semibold">
                         {game.playerCount}
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <Link
-                          to={`/games`}
-                          className="btn-motion inline-flex items-center text-footnote text-accent hover:underline gap-1"
+                      <td className="py-3.5 px-5 text-right">
+                        <StarBorder
+                          as="button"
+                          type="button"
+                          onClick={() => navigate('/games')}
+                          color="#E4E4E7"
+                          speed="4s"
+                          className="cursor-pointer active:scale-95 transition-transform"
+                          innerClassName="h-9 px-4 inline-flex items-center gap-1.5 text-xs font-bold text-white"
                         >
-                          Details
-                          <ArrowRight size={14} strokeWidth={1.75} />
-                        </Link>
+                          <span>Details</span>
+                          <ArrowRight size={13} />
+                        </StarBorder>
                       </td>
                     </tr>
                   ))}

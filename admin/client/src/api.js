@@ -154,9 +154,35 @@ class ApiService {
     return this.request(`/admin/quizzes/${id}`);
   }
 
+  async createQuiz(quizData) {
+    return this.request('/admin/quizzes', {
+      method: 'POST',
+      body: JSON.stringify(quizData)
+    });
+  }
+
+  async updateQuiz(id, quizData) {
+    return this.request(`/admin/quizzes/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(quizData)
+    });
+  }
+
   async deleteQuiz(id) {
     return this.request(`/admin/quizzes/${id}`, {
       method: 'DELETE'
+    });
+  }
+
+  // Character Studio Prompt (editable in Admin only)
+  async getCharacterPrompt() {
+    return this.request('/admin/characters/prompt');
+  }
+
+  async updateCharacterPrompt(prompt) {
+    return this.request('/admin/characters/prompt', {
+      method: 'PUT',
+      body: JSON.stringify({ prompt })
     });
   }
 

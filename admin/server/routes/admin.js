@@ -126,22 +126,50 @@ router.get('/dashboard', async (req, res) => {
 // ==========================================
 // 2. USERS
 // ==========================================
+function normalizeCanonicalRole(r) {
+  const val = String(r || 'user').toLowerCase().trim();
+  if (val === 'student') return 'user';
+  if (val === 'teacher') return 'presentor';
+  if (val === 'principal') return 'creator';
+  return ['user', 'presentor', 'creator', 'moderator', 'admin'].includes(val) ? val : null;
+}
+
+const ROLE_PRIORITY = ['admin', 'moderator', 'creator', 'presentor', 'user'];
+
+function resolveRolesPayload(rolesInput, roleInput) {
+  const rawList = Array.isArray(rolesInput) && rolesInput.length > 0
+    ? rolesInput
+    : roleInput ? [roleInput] : [];
+  const cleaned = Array.from(new Set(rawList.map(normalizeCanonicalRole).filter(Boolean)));
+  if (cleaned.length === 0) return null;
+  const primary = ROLE_PRIORITY.find((p) => cleaned.includes(p)) || cleaned[0];
+  return { primaryRole: primary, roles: cleaned };
+}
+
 router.get('/users', async (req, res) => {
   try {
     const { search, role, sort = 'recently_joined' } = req.query;
-    const query = {};
+    const conditions = [];
 
     if (role && role !== 'all') {
-      if (role === 'creator') query.role = { $in: ['creator', 'principal'] };
-      else if (role === 'presentor') query.role = { $in: ['presentor', 'teacher'] };
-      else if (role === 'user') query.role = { $in: ['user', 'student'] };
-      else query.role = role;
+      const targetValues =
+        role === 'creator' ? ['creator', 'principal'] :
+        role === 'presentor' ? ['presentor', 'teacher'] :
+        role === 'user' ? ['user', 'student'] : [role];
+      conditions.push({
+        $or: [
+          { role: { $in: targetValues } },
+          { roles: { $in: targetValues } }
+        ]
+      });
     }
 
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
-      query.$or = [{ name: regex }, { username: regex }];
+      conditions.push({ $or: [{ name: regex }, { username: regex }] });
     }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
 
     let sortObj = { createdAt: -1 };
     if (sort === 'username_asc') sortObj = { username: 1, name: 1 };
@@ -157,26 +185,48 @@ router.get('/users', async (req, res) => {
 
     const enrichedUsers = await Promise.all(
       users.map(async (u) => {
-        const playerRecords = await Player.find({
-          $or: [
-            { userId: u._id },
-            { nickname: u.username || '___none___' }
-          ]
-        }).populate('gameId', 'pin createdAt').lean();
+        const [playerRecords, hostedGames] = await Promise.all([
+          Player.find({
+            $or: [
+              { userId: u._id },
+              { nickname: u.username || '___none___' }
+            ]
+          }).populate('gameId', 'pin createdAt').lean(),
+          Game.find({ hostId: u._id }).select('_id pin createdAt').lean()
+        ]);
 
-        const totalScore = playerRecords.reduce((sum, p) => sum + (p.score || 0), 0);
-        const matchesPlayed = playerRecords.length;
+        const uniqueGameIds = new Set([
+          ...playerRecords.map((p) => (p.gameId?._id || p.gameId)?.toString()).filter(Boolean),
+          ...hostedGames.map((g) => g._id.toString())
+        ]);
+        const gamesCount = uniqueGameIds.size;
+
+        const combinedHistory = [
+          ...playerRecords.map((p) => ({
+            gamePin: p.gameId?.pin,
+            rank: p.rank,
+            joinedAt: p.joinedAt || p.gameId?.createdAt,
+            roleInGame: 'Player'
+          })),
+          ...hostedGames.map((g) => ({
+            gamePin: g.pin,
+            rank: null,
+            joinedAt: g.createdAt,
+            roleInGame: 'Host'
+          }))
+        ]
+          .sort((a, b) => new Date(b.joinedAt || 0) - new Date(a.joinedAt || 0))
+          .slice(0, 10);
+
+        const resolved = resolveRolesPayload(u.roles, u.role) || { primaryRole: 'user', roles: ['user'] };
 
         return {
           ...u,
-          matchesPlayed,
-          totalScore,
-          history: playerRecords.slice(0, 5).map((p) => ({
-            gamePin: p.gameId?.pin,
-            score: p.score,
-            rank: p.rank,
-            joinedAt: p.joinedAt
-          }))
+          role: resolved.primaryRole,
+          roles: resolved.roles,
+          matchesPlayed: gamesCount,
+          gamesCount,
+          history: combinedHistory
         };
       })
     );
@@ -195,22 +245,17 @@ router.post('/users', async (req, res) => {
       name,
       password,
       role,
+      roles,
       access,
       assignedTeacherIds,
       disabled
     } = req.body;
 
     const cleanUsername = (username || name || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
-    if (!cleanUsername || !password || !role) {
+    const resolved = resolveRolesPayload(roles, role);
+    if (!cleanUsername || !password || !resolved) {
       return res.status(400).json({
-        error: 'Username, password, and role are required'
-      });
-    }
-
-    const validRoles = ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'];
-    if (!validRoles.includes(role)) {
-      return res.status(400).json({
-        error: 'Invalid role specified'
+        error: 'Username, password, and at least one role are required'
       });
     }
 
@@ -228,7 +273,8 @@ router.post('/users', async (req, res) => {
       username: cleanUsername,
       name: (name || cleanUsername).trim(),
       passwordHash,
-      role,
+      role: resolved.primaryRole,
+      roles: resolved.roles,
       createdBy: req.user.userId,
       access: {
         canCreateQuiz: access?.canCreateQuiz !== undefined ? access.canCreateQuiz : true,
@@ -260,6 +306,7 @@ router.put('/users/:id', async (req, res) => {
       username,
       name,
       role,
+      roles,
       access,
       assignedTeacherIds,
       disabled
@@ -285,12 +332,13 @@ router.put('/users/:id', async (req, res) => {
     }
 
     if (name) user.name = name.trim();
-    if (role) {
-      const validRoles = ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'];
-      if (!validRoles.includes(role)) {
-        return res.status(400).json({ error: 'Invalid role specified' });
+    if (roles !== undefined || role !== undefined) {
+      const resolved = resolveRolesPayload(roles, role);
+      if (!resolved) {
+        return res.status(400).json({ error: 'At least one valid role must be selected' });
       }
-      user.role = role;
+      user.role = resolved.primaryRole;
+      user.roles = resolved.roles;
     }
 
     if (access) {
@@ -414,6 +462,9 @@ router.get('/quizzes', async (req, res) => {
       categoryId: q.categoryId ? q.categoryId._id : null,
       ownerName: q.ownerId ? (q.ownerId.username || q.ownerId.name) : 'Unknown',
       questionCount: q.questions ? q.questions.length : 0,
+      lobbyCountdown: q.lobbyCountdown ?? 5,
+      questionTimeLimit: q.questionTimeLimit ?? q.questions?.[0]?.timeLimit ?? 20,
+      resultsDuration: q.resultsDuration ?? 6,
       createdAt: q.createdAt,
       updatedAt: q.updatedAt
     }));
@@ -440,6 +491,124 @@ router.get('/quizzes/:id', async (req, res) => {
     res.json(quiz);
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch quiz details' });
+  }
+});
+
+router.post('/quizzes', async (req, res) => {
+  try {
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Quiz title is required' });
+    }
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ error: 'At least one question is required' });
+    }
+
+    const allSettings = await Setting.find().lean();
+    const maxQuestionDuration = allSettings.find((s) => s.key === 'maxQuestionDuration')?.value || 120;
+    const maxQuestionsCount = allSettings.find((s) => s.key === 'maxQuestionsCount')?.value || 50;
+
+    if (questions.length > maxQuestionsCount) {
+      return res.status(400).json({ error: `Exceeds max allowed questions (${maxQuestionsCount})` });
+    }
+
+    const rawQTime = questionTimeLimit !== undefined ? Number(questionTimeLimit) : Number(questions[0]?.timeLimit || 20);
+    if (Number.isNaN(rawQTime) || rawQTime < 5 || rawQTime > maxQuestionDuration) {
+      return res.status(400).json({ error: `Question timer must be between 5s and ${maxQuestionDuration}s` });
+    }
+
+    const startCountdown = lobbyCountdown !== undefined && lobbyCountdown !== null
+      ? Math.max(0, Math.min(60, Number(lobbyCountdown)))
+      : 5;
+    const resDuration = resultsDuration !== undefined && resultsDuration !== null
+      ? Math.max(2, Math.min(60, Number(resultsDuration)))
+      : 6;
+
+    for (const q of questions) {
+      if (!q.text || !Array.isArray(q.options) || q.options.filter((o) => o && o.trim()).length < 2) {
+        return res.status(400).json({ error: 'Each question must have text and at least 2 options' });
+      }
+    }
+
+    let catId = categoryId;
+    if (!catId) {
+      const defaultCat = await Category.findOne();
+      if (!defaultCat) {
+        const createdCat = await Category.create({ name: 'General', createdBy: req.user.userId });
+        catId = createdCat._id;
+      } else {
+        catId = defaultCat._id;
+      }
+    }
+
+    const quiz = await Quiz.create({
+      title: title.trim(),
+      categoryId: catId,
+      ownerId: req.user.userId,
+      lobbyCountdown: startCountdown,
+      questionTimeLimit: rawQTime,
+      resultsDuration: resDuration,
+      questions: questions.map((q) => ({
+        text: q.text.trim(),
+        options: q.options.map((o) => (o || '').trim()),
+        correctIndex: q.correctIndex || 0,
+        timeLimit: rawQTime
+      })),
+      lastEditedBy: req.user.userId
+    });
+
+    res.status(201).json(quiz);
+  } catch (err) {
+    console.error('Admin create quiz error:', err);
+    res.status(500).json({ error: 'Failed to create quiz' });
+  }
+});
+
+router.put('/quizzes/:id', async (req, res) => {
+  try {
+    const { title, categoryId, questions, lobbyCountdown, questionTimeLimit, resultsDuration } = req.body;
+    const quiz = await Quiz.findById(req.params.id);
+    if (!quiz) return res.status(404).json({ error: 'Quiz not found' });
+
+    const allSettings = await Setting.find().lean();
+    const maxQuestionDuration = allSettings.find((s) => s.key === 'maxQuestionDuration')?.value || 120;
+
+    if (title && title.trim()) quiz.title = title.trim();
+    if (categoryId) quiz.categoryId = categoryId;
+    if (lobbyCountdown !== undefined && lobbyCountdown !== null) {
+      quiz.lobbyCountdown = Math.max(0, Math.min(60, Number(lobbyCountdown)));
+    }
+    if (resultsDuration !== undefined && resultsDuration !== null) {
+      quiz.resultsDuration = Math.max(2, Math.min(60, Number(resultsDuration)));
+    }
+
+    const universalQuestionTime = questionTimeLimit !== undefined && questionTimeLimit !== null
+      ? Math.max(5, Math.min(maxQuestionDuration, Number(questionTimeLimit)))
+      : (quiz.questionTimeLimit || quiz.questions?.[0]?.timeLimit || 20);
+    quiz.questionTimeLimit = universalQuestionTime;
+
+    if (Array.isArray(questions) && questions.length > 0) {
+      quiz.questions = questions.map((q) => ({
+        text: q.text.trim(),
+        options: q.options.map((o) => (o || '').trim()),
+        correctIndex: q.correctIndex || 0,
+        timeLimit: universalQuestionTime
+      }));
+    } else if (Array.isArray(quiz.questions)) {
+      quiz.questions = quiz.questions.map((q) => ({
+        ...(q.toObject ? q.toObject() : q),
+        timeLimit: universalQuestionTime
+      }));
+    }
+
+    quiz.lastEditedBy = req.user.userId;
+    quiz.updatedAt = new Date();
+    await quiz.save();
+
+    res.json(quiz);
+  } catch (err) {
+    console.error('Admin update quiz error:', err);
+    res.status(500).json({ error: 'Failed to update quiz' });
   }
 });
 
@@ -769,6 +938,62 @@ router.post('/avatars', async (req, res) => {
   return router.handle({ ...req, url: '/characters' }, res);
 });
 
+// Master Vector Character Artist Prompt (Editable in Admin)
+const DEFAULT_VECTOR_PROMPT = `You are a master vector character artist and senior frontend SVG engineer.
+
+I need a 100% authentic, canonical, full-body vector SVG character design for:
+- Anime Universe: [ANIME_NAME]
+- Character Name: [CHARACTER_NAME]
+- Form / Variation: [DEFAULT / CLASSIC ICONIC FORM]
+
+CRITICAL PROPORTION & ANATOMY RULES (DO NOT USE A GENERIC MANNEQUIN):
+1. ANATOMY & SILHOUETTE ACCURACY:
+   - Do NOT use standard humanoid proportions if the character has unique proportions!
+   - Capture the true canonical silhouette and head-to-body ratio of this specific character (e.g., squat 2-head chibi toddler for Shinchan with his signature potato-shaped head and chubby cheeks; round spherical 2-head ratio with no neck and stubby legs for Doraemon; pear-shaped electric rodent body for Pikachu; muscular anime hero 6-head athletic anatomy for Goku; etc.).
+   - Include all iconic anatomical quirks: exact eye style, nose shape (or lack thereof), mouth, ears, brows, hairstyle, and body posture.
+
+2. OFFICIAL COLOR PALETTE:
+   - Use the exact official hexadecimal color codes for skin, hair, clothes, pupils, highlights, and signature accessories.
+   - Use proper flat vector cel-shading (base color, shadow tones, highlight tints) to give high-end modern cinematic depth.
+
+3. CODE FORMAT & VIEWPORT:
+   - Output ONLY valid, clean SVG / React JSX vector code wrapped inside a single <g id="[CHARACTER_NAME_LOWERCASE]"> tag.
+   - Target ViewBox coordinate space: 0 0 200 280 (Center X = 100, Base ground Y ≈ 255).
+   - Use native SVG elements only: <path>, <polygon>, <circle>, <ellipse>, <rect>.
+   - Ensure the character stands centered, facing forward, in an iconic idle stance.
+   - Do NOT include any background rectangle or wrapper <svg> tag—just the inner <g> group containing the complete layered character (Shadow -> Base Body / Limbs -> Outfit -> Face / Head -> Accessories -> Highlights).
+
+Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
+
+router.get('/characters/prompt', async (req, res) => {
+  try {
+    const doc = await Setting.findOne({ key: 'character_vector_prompt' }).lean();
+    res.json({
+      prompt: doc?.value || DEFAULT_VECTOR_PROMPT,
+      defaultPrompt: DEFAULT_VECTOR_PROMPT
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to load character prompt' });
+  }
+});
+
+router.put('/characters/prompt', async (req, res) => {
+  try {
+    const { prompt } = req.body;
+    if (!prompt || !prompt.trim()) {
+      return res.status(400).json({ error: 'Prompt text cannot be empty' });
+    }
+    const updated = await Setting.findOneAndUpdate(
+      { key: 'character_vector_prompt' },
+      { value: prompt.trim() },
+      { upsert: true, new: true }
+    );
+    res.json({ prompt: updated.value, defaultPrompt: DEFAULT_VECTOR_PROMPT });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to save character prompt' });
+  }
+});
+
 router.put('/characters/:id', async (req, res) => {
   try {
     const { name, categoryId, gender, svg, color, active } = req.body;
@@ -850,7 +1075,7 @@ router.post('/characters/seed', async (req, res) => {
 });
 
 // ==========================================
-// 6B. AI CHARACTER STUDIO (GEMINI & VECTOR PRESETS)
+// 6C. AI CHARACTER STUDIO (GEMINI & VECTOR PRESETS)
 // ==========================================
 
 // Check if Gemini API key is configured

@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Check, Flame, Filter, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, Filter, ChevronDown, ChevronRight } from 'lucide-react';
 
 /* -------------------------------------------------------------
-   DYNAMIC MINIMALIST CHARACTER GALLERY (CONNECTED TO MONGODB)
+   DYNAMIC MINIMALIST MONOCHROME CHARACTER GALLERY
 ------------------------------------------------------------- */
 export default function WardrobeDrawer({
   config = {},
@@ -10,17 +10,15 @@ export default function WardrobeDrawer({
   categories = [],
   characters = []
 }) {
-  // Filter States: both selected 'all' by default
-  const [selectedAnime, setSelectedAnime] = useState('all'); // 'all' | category slug
-  const [selectedGender, setSelectedGender] = useState('all'); // 'all' | 'male' | 'female'
+  const [selectedAnime, setSelectedAnime] = useState('all');
+  const [selectedGender, setSelectedGender] = useState('all');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isAnimeSubmenuOpen, setIsAnimeSubmenuOpen] = useState(false);
 
   const filterRef = useRef(null);
 
-  // Close filter dropdown on click outside
   useEffect(() => {
-    const handleClickOutside = e => {
+    const handleClickOutside = (e) => {
       if (filterRef.current && !filterRef.current.contains(e.target)) {
         setIsFilterOpen(false);
         setIsAnimeSubmenuOpen(false);
@@ -30,8 +28,7 @@ export default function WardrobeDrawer({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Multi-dimensional filter
-  const filteredChars = characters.filter(char => {
+  const filteredChars = characters.filter((char) => {
     const matchesAnime =
       selectedAnime === 'all' ||
       char.animeId === selectedAnime ||
@@ -40,72 +37,66 @@ export default function WardrobeDrawer({
     return matchesAnime && matchesGender;
   });
 
-  const handleSelectCharacter = charId => {
+  const handleSelectCharacter = (charId) => {
     onChange({
       ...config,
       presetOutfit: charId
     });
   };
 
-  const activeAnimeObj = categories.find(c => c.slug === selectedAnime || c._id === selectedAnime);
+  const activeAnimeObj = categories.find((c) => c.slug === selectedAnime || c._id === selectedAnime);
 
   return (
-    <div className="w-full flex flex-col gap-3 min-w-0 select-none">
-      
-      {/* Top Filter Bar (NO "Catalog" label, NO anime name in header) */}
-      <div className="flex items-center justify-between px-1 pb-1 relative">
-        <span className="text-xs text-white/40 font-mono">
+    <div className="w-full flex flex-col gap-2.5 min-w-0 select-none">
+      {/* Minimal Filter Row */}
+      <div className="flex items-center justify-between px-1 relative">
+        <span className="text-xs text-neutral-400 font-mono">
           {filteredChars.length} characters
         </span>
 
-        {/* Interactive Multi-Option Filter Dropdown */}
         <div className="relative" ref={filterRef}>
           <button
             type="button"
             onClick={() => {
-              setIsFilterOpen(prev => !prev);
+              setIsFilterOpen((prev) => !prev);
               setIsAnimeSubmenuOpen(false);
             }}
             className={`flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold transition-all cursor-pointer backdrop-blur-xl ${
               selectedAnime !== 'all' || selectedGender !== 'all'
-                ? 'bg-white/15 border-white/30 text-white shadow-lg'
-                : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/10 text-white/80'
+                ? 'bg-white/15 border-white/40 text-white'
+                : 'bg-transparent hover:bg-white/[0.08] border-white/20 text-neutral-200'
             }`}
           >
-            <Filter size={12} className="text-cyan-400" />
+            <Filter size={12} />
             <span>Filter</span>
             {(selectedAnime !== 'all' || selectedGender !== 'all') && (
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+              <span className="w-1.5 h-1.5 rounded-full bg-white" />
             )}
             <ChevronDown
               size={12}
-              className={`transition-transform duration-200 text-white/40 ${isFilterOpen ? 'rotate-180' : ''}`}
+              className={`transition-transform duration-200 text-neutral-400 ${isFilterOpen ? 'rotate-180' : ''}`}
             />
           </button>
 
-          {/* Filter Dropdown Menu */}
           {isFilterOpen && (
-            <div className="absolute right-0 top-full mt-2 w-48 bg-[#161618] border border-white/15 rounded-2xl p-2 shadow-2xl z-50 flex flex-col gap-2 backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-100">
-              
-              {/* 1. First Option: Anime Series (Opens flyout submenu on the right) */}
+            <div className="absolute right-0 top-full mt-2 w-48 bg-[#0D0D10]/95 border border-white/20 rounded-2xl p-2 shadow-2xl z-50 flex flex-col gap-2 backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-100">
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setIsAnimeSubmenuOpen(prev => !prev)}
+                  onClick={() => setIsAnimeSubmenuOpen((prev) => !prev)}
                   className="w-full px-2.5 py-2 rounded-xl text-xs font-bold text-left transition-all cursor-pointer flex items-center justify-between hover:bg-white/10 text-white group"
                 >
                   <div className="flex flex-col">
-                    <span className="text-[10px] text-white/40 font-medium">Anime Series</span>
-                    <span className="text-white font-extrabold truncate max-w-[110px]">
-                      {selectedAnime === 'all' ? 'All Anime' : activeAnimeObj?.name || selectedAnime}
+                    <span className="text-[10px] text-neutral-400 font-medium">Category</span>
+                    <span className="text-white font-bold truncate max-w-[110px]">
+                      {selectedAnime === 'all' ? 'All' : activeAnimeObj?.name || selectedAnime}
                     </span>
                   </div>
-                  <ChevronRight size={14} className="text-white/40 group-hover:text-white transition-colors" />
+                  <ChevronRight size={14} className="text-neutral-400 group-hover:text-white transition-colors" />
                 </button>
 
-                {/* Right Flyout Submenu with List of All Anime Categories from MongoDB */}
                 {isAnimeSubmenuOpen && (
-                  <div className="absolute left-full top-0 ml-2 w-48 bg-[#18181B] border border-white/15 rounded-2xl p-1.5 shadow-2xl z-50 flex flex-col gap-1 backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-100">
+                  <div className="absolute left-full top-0 ml-2 w-48 bg-[#0D0D10]/95 border border-white/20 rounded-2xl p-1.5 shadow-2xl z-50 flex flex-col gap-1 backdrop-blur-3xl animate-in fade-in zoom-in-95 duration-100">
                     <button
                       type="button"
                       onClick={() => {
@@ -113,14 +104,14 @@ export default function WardrobeDrawer({
                         setIsAnimeSubmenuOpen(false);
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold text-left transition-all cursor-pointer flex items-center justify-between ${
-                        selectedAnime === 'all' ? 'bg-white/15 text-white' : 'text-white/60 hover:text-white hover:bg-white/5'
+                        selectedAnime === 'all' ? 'bg-white text-black' : 'text-neutral-300 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      <span>All Anime</span>
-                      {selectedAnime === 'all' && <Check size={12} className="text-white" />}
+                      <span>All</span>
+                      {selectedAnime === 'all' && <Check size={12} />}
                     </button>
 
-                    {categories.map(cat => {
+                    {categories.map((cat) => {
                       const isCatActive = selectedAnime === cat.slug || selectedAnime === cat._id;
                       return (
                         <button
@@ -131,14 +122,11 @@ export default function WardrobeDrawer({
                             setIsAnimeSubmenuOpen(false);
                           }}
                           className={`px-3 py-1.5 rounded-xl text-xs font-bold text-left transition-all cursor-pointer flex items-center justify-between ${
-                            isCatActive ? 'bg-white/15 text-white' : 'text-white/60 hover:text-white hover:bg-white/5'
+                            isCatActive ? 'bg-white text-black' : 'text-neutral-300 hover:text-white hover:bg-white/10'
                           }`}
                         >
-                          <div className="flex items-center gap-2 truncate">
-                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: cat.color || '#F97316' }} />
-                            <span className="truncate">{cat.name}</span>
-                          </div>
-                          {isCatActive && <Check size={12} className="text-white" />}
+                          <span className="truncate">{cat.name}</span>
+                          {isCatActive && <Check size={12} />}
                         </button>
                       );
                     })}
@@ -146,27 +134,18 @@ export default function WardrobeDrawer({
                 )}
               </div>
 
-              {/* 2. Second Option: Gender Filter (Default: All) */}
-              <div className="pt-1.5 border-t border-white/5 flex flex-col gap-1.5">
-                <span className="text-[10px] text-white/40 font-medium px-2">Gender</span>
-                <div className="grid grid-cols-3 gap-1 p-0.5 bg-black/40 rounded-xl border border-white/5">
-                  {['all', 'male', 'female'].map(g => (
+              <div className="pt-1.5 border-t border-white/10 flex flex-col gap-1.5">
+                <span className="text-[10px] text-neutral-400 font-medium px-2">Gender</span>
+                <div className="grid grid-cols-3 gap-1 p-0.5 bg-white/[0.04] rounded-xl border border-white/10">
+                  {['all', 'male', 'female'].map((g) => (
                     <button
                       key={g}
                       type="button"
                       onClick={() => setSelectedGender(g)}
                       className={`py-1 rounded-lg text-[11px] font-bold capitalize transition-all cursor-pointer text-center ${
                         selectedGender === g
-                          ? g === 'male'
-                            ? 'bg-blue-600/35 text-blue-300 border border-blue-400/50 shadow-md shadow-blue-500/25 ring-1 ring-blue-500/30'
-                            : g === 'female'
-                            ? 'bg-pink-600/35 text-pink-300 border border-pink-400/50 shadow-md shadow-pink-500/25 ring-1 ring-pink-500/30'
-                            : 'bg-white/20 text-white shadow'
-                          : g === 'male'
-                          ? 'text-blue-300/60 hover:text-blue-300 hover:bg-blue-500/10'
-                          : g === 'female'
-                          ? 'text-pink-300/60 hover:text-pink-300 hover:bg-pink-500/10'
-                          : 'text-white/50 hover:text-white hover:bg-white/5'
+                          ? 'bg-white text-black'
+                          : 'text-neutral-400 hover:text-white hover:bg-white/10'
                       }`}
                     >
                       {g === 'all' ? 'All' : g}
@@ -175,7 +154,6 @@ export default function WardrobeDrawer({
                 </div>
               </div>
 
-              {/* Reset Filters Shortcut */}
               {(selectedAnime !== 'all' || selectedGender !== 'all') && (
                 <button
                   type="button"
@@ -184,20 +162,19 @@ export default function WardrobeDrawer({
                     setSelectedGender('all');
                     setIsAnimeSubmenuOpen(false);
                   }}
-                  className="text-[10px] text-cyan-400 hover:text-cyan-300 font-bold text-center py-1 cursor-pointer transition-colors border-t border-white/5 pt-1.5"
+                  className="text-[11px] text-neutral-300 hover:text-white font-bold text-center py-1 cursor-pointer transition-colors border-t border-white/10 pt-1.5"
                 >
                   Reset Filters
                 </button>
               )}
-
             </div>
           )}
         </div>
       </div>
 
-      {/* Spacious Floating Character Cards Grid (Zero Ugly Scrollbar!) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 overflow-y-auto max-h-[360px] p-1 pr-1.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-        {filteredChars.map(char => {
+      {/* Compact Responsive Grid (Zero outer scroll on phone) */}
+      <div className="grid grid-cols-3 sm:grid-cols-3 gap-2.5 overflow-y-auto max-h-[28dvh] md:max-h-[340px] p-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+        {filteredChars.map((char) => {
           const charKey = char.characterId || char.id;
           const isEquipped = (config.presetOutfit || 'naruto') === charKey;
           return (
@@ -205,14 +182,13 @@ export default function WardrobeDrawer({
               key={charKey}
               type="button"
               onClick={() => handleSelectCharacter(charKey)}
-              className={`p-3.5 rounded-2xl text-left flex flex-col items-center gap-3 transition-all cursor-pointer relative group backdrop-blur-xl ${
+              className={`p-2.5 sm:p-3 rounded-2xl text-left flex flex-col items-center gap-2 transition-all cursor-pointer relative group backdrop-blur-xl ${
                 isEquipped
-                  ? 'bg-white/[0.12] border-2 border-emerald-400 shadow-xl shadow-emerald-500/10 scale-[1.02]'
-                  : 'bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-white/20'
+                  ? 'bg-white/[0.12] border-2 border-white scale-[1.02]'
+                  : 'bg-white/[0.03] hover:bg-white/[0.08] border border-white/15 hover:border-white/30'
               }`}
             >
-              {/* Character SVG Thumbnail */}
-              <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-2xl bg-black/40 p-1 flex items-center justify-center overflow-hidden">
+              <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl bg-black/40 p-1 flex items-center justify-center overflow-hidden">
                 {char.svg ? (
                   <div
                     className="w-full h-full flex items-center justify-center select-none pointer-events-none filter drop-shadow group-hover:scale-105 transition-transform [&>svg]:w-full [&>svg]:h-full [&>svg]:object-contain"
@@ -227,16 +203,14 @@ export default function WardrobeDrawer({
                 )}
               </div>
 
-              {/* Character Name Only */}
               <div className="w-full text-center truncate">
-                <span className="text-xs sm:text-sm font-bold text-white truncate block">
+                <span className="text-[11px] sm:text-xs font-bold text-white truncate block">
                   {char.name}
                 </span>
               </div>
 
-              {/* Equipped Checkmark Badge */}
               {isEquipped && (
-                <div className="absolute top-2.5 right-2.5 w-4 h-4 rounded-full bg-[#30D158] flex items-center justify-center shadow">
+                <div className="absolute top-2 right-2 w-4 h-4 rounded-full bg-white flex items-center justify-center shadow">
                   <Check size={10} className="text-black stroke-[3]" />
                 </div>
               )}
@@ -244,7 +218,6 @@ export default function WardrobeDrawer({
           );
         })}
       </div>
-
     </div>
   );
 }

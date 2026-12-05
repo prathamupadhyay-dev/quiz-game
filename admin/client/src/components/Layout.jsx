@@ -1,36 +1,37 @@
-import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Sidebar from './Sidebar';
-import Squares from './reactbits/Squares';
+import Hyperspeed from './reactbits/Hyperspeed';
 import PortalSwitcher from './PortalSwitcher';
 
 export default function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const location = useLocation();
+  const prevPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current !== location.pathname) {
+      prevPathRef.current = location.pathname;
+      window.dispatchEvent(new CustomEvent('zync:warp', { detail: { duration: 550 } }));
+    }
+  }, [location.pathname]);
 
   return (
     <div className="min-h-screen bg-black text-white flex flex-col relative overflow-x-hidden select-none">
-      {/* Universal Top Role-Based Portal Switcher */}
       <PortalSwitcher current="admin" />
 
-      {/* React Bits: Squares Interactive Drift Grid */}
-      <Squares
-        direction="diagonal"
-        speed={0.3}
-        squareSize={48}
-        borderColor="rgba(255, 255, 255, 0.03)"
-        hoverFillColor="rgba(94, 92, 230, 0.15)"
+      <Hyperspeed
+        speed={1.35}
+        warpSpeed={34}
+        trailColor="#E4E4E7"
       />
-
-      {/* Ambient Top Spotlight */}
-      <div className="absolute top-0 left-1/3 w-[600px] h-[600px] bg-indigo-500/10 rounded-full blur-[160px] pointer-events-none z-1" />
 
       <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      
-      {/* Main Content Area */}
-      <main className="relative z-10 flex-1 min-[900px]:ml-[260px] pt-[56px] transition-all duration-250 ease-ios">
-        <div className="max-w-[1200px] p-6 mx-auto w-full">
+
+      <main className="relative z-10 flex-1 min-[900px]:ml-[240px] pt-16 transition-all duration-250 ease-ios">
+        <div key={location.pathname} className="max-w-[1200px] p-6 sm:p-10 mx-auto w-full zync-screen-enter">
           <Outlet />
         </div>
       </main>

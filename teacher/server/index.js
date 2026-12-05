@@ -102,7 +102,9 @@ function requireAuth(req, res, next) {
 // Role restriction (Presenter portal accepts presentor, teacher, admin, creator, principal)
 function requireTeacherRole(req, res, next) {
   const allowed = ['presentor', 'teacher', 'admin', 'creator', 'principal'];
-  if (!req.user || !allowed.includes(req.user.role)) {
+  const role = (req.user?.role || '').toLowerCase();
+  const roles = Array.isArray(req.user?.roles) ? req.user.roles.map((r) => String(r).toLowerCase()) : [];
+  if (!req.user || (!allowed.includes(role) && !roles.some((r) => allowed.includes(r)))) {
     return res.status(403).json({
       error: 'Access denied: Presenter role required',
       role: req.user?.role

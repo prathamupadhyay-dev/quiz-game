@@ -81,7 +81,7 @@ export default function AvatarsPage() {
 
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
-  const CANONICAL_VECTOR_PROMPT = `You are a master vector character artist and senior frontend SVG engineer.
+  const DEFAULT_VECTOR_PROMPT = `You are a master vector character artist and senior frontend SVG engineer.
 
 I need a 100% authentic, canonical, full-body vector SVG character design for:
 - Anime Universe: [ANIME_NAME]
@@ -107,22 +107,54 @@ CRITICAL PROPORTION & ANATOMY RULES (DO NOT USE A GENERIC MANNEQUIN):
 
 Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
 
+  const [vectorPrompt, setVectorPrompt] = useState(DEFAULT_VECTOR_PROMPT);
+  const [defaultPromptText, setDefaultPromptText] = useState(DEFAULT_VECTOR_PROMPT);
+  const [editingPrompt, setEditingPrompt] = useState(false);
+  const [promptDraft, setPromptDraft] = useState('');
+  const [savingPrompt, setSavingPrompt] = useState(false);
+
   const handleCopyPrompt = () => {
-    navigator.clipboard.writeText(CANONICAL_VECTOR_PROMPT);
+    navigator.clipboard.writeText(vectorPrompt);
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
+  };
+
+  const handleStartEditPrompt = () => {
+    setPromptDraft(vectorPrompt);
+    setEditingPrompt(true);
+  };
+
+  const handleSavePrompt = async () => {
+    if (!promptDraft.trim()) return;
+    setSavingPrompt(true);
+    try {
+      const res = await api.updateCharacterPrompt(promptDraft.trim());
+      setVectorPrompt(res.prompt || promptDraft.trim());
+      setEditingPrompt(false);
+    } catch (err) {
+      alert(err.message || 'Failed to save prompt');
+    } finally {
+      setSavingPrompt(false);
+    }
+  };
+
+  const handleResetPrompt = async () => {
+    setPromptDraft(defaultPromptText);
   };
 
   // Load Data
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [cats, chars] = await Promise.all([
+      const [cats, chars, promptRes] = await Promise.all([
         api.getAnimeCategories(),
-        api.getCharacters()
+        api.getCharacters(),
+        api.getCharacterPrompt().catch(() => null)
       ]);
       setCategories(cats || []);
       setCharacters(chars || []);
+      if (promptRes?.prompt) setVectorPrompt(promptRes.prompt);
+      if (promptRes?.defaultPrompt) setDefaultPromptText(promptRes.defaultPrompt);
       setError(null);
     } catch (err) {
       setError(err.message || 'Failed to load characters and categories');
@@ -369,87 +401,85 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
           1. TOP HEADER & STUDIO ACTIONS
       ========================================================= */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-large-title font-bold text-label flex items-center gap-2.5">
-            <Sparkles className="w-7 h-7 text-accent" />
-            <span>Anime Verses & Characters</span>
-          </h1>
-          <p className="text-subheadline text-label-2 mt-1">
-            Design and organize anime universes, avatars, and character designs stored in MongoDB.
-          </p>
-        </div>
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tight zync-silver-text">Characters</h1>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* + Add Verse Button */}
           <Button
             variant="secondary"
             onClick={() => {
-              setCategoryFormData({ name: '', color: '#F97316', description: '' });
+              setCategoryFormData({ name: '', color: '#E4E4E7', description: '' });
               setCategoryModalError('');
               setCategoryModalOpen(true);
             }}
-            className="flex items-center gap-2"
           >
-            <FolderPlus size={16} className="text-accent" />
-            <span>+ Add Verse</span>
+            <FolderPlus size={15} />
+            <span>Add Category</span>
           </Button>
 
-          {/* + Add Character Button */}
-          <Button
-            variant="primary"
-            onClick={() => openCreateSheet()}
-            className="flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-extrabold shadow-lg shadow-emerald-500/20 active:scale-95"
-          >
-            <Plus size={16} />
-            <span>+ Add Character</span>
+          <Button variant="primary" onClick={() => openCreateSheet()}>
+            <Plus size={15} />
+            <span>Add Character</span>
           </Button>
         </div>
       </div>
 
-      {/* =========================================================
-          PROMPT CARD: MASTER VECTOR CHARACTER ARTIST PROMPT
-      ========================================================= */}
-      <div className="content-card p-5 border border-purple-500/30 bg-gradient-to-r from-purple-950/20 via-black to-[#121214] relative overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/40 text-purple-300 flex items-center justify-center shrink-0 shadow-lg shadow-purple-500/20">
-              <Sparkles size={20} />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <span>Master Vector Character Artist Prompt</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30 font-bold">
-                  Stitch / External LLM
-                </span>
-              </h3>
-              <p className="text-xs text-neutral-400 mt-0.5">
-                Copy this prompt and paste it into Stitch, Claude, ChatGPT, or Gemini to generate authentic canonical 200x280 vector character graphics. Then upload the .svg or .png file below!
-              </p>
-            </div>
+      {/* Prompt Card: Editable in Admin */}
+      <div className="p-6 rounded-3xl bg-white/[0.02] backdrop-blur-md space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold zync-silver-text">Character Vector Prompt</h3>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopyPrompt}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition active:scale-95 cursor-pointer shadow-lg shadow-purple-600/30 shrink-0"
-          >
-            {copiedPrompt ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {!editingPrompt ? (
               <>
-                <Check size={14} className="stroke-[3]" />
-                <span>Copied!</span>
+                <Button variant="secondary" size="sm" onClick={handleStartEditPrompt}>
+                  <Edit2 size={13} />
+                  <span>Edit Prompt</span>
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleCopyPrompt}>
+                  {copiedPrompt ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedPrompt ? 'Copied' : 'Copy Prompt'}</span>
+                </Button>
               </>
             ) : (
               <>
-                <Copy size={14} />
-                <span>Copy Prompt</span>
+                <Button variant="secondary" size="sm" onClick={handleResetPrompt}>
+                  Reset Default
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setEditingPrompt(false)}
+                  disabled={savingPrompt}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleSavePrompt}
+                  disabled={savingPrompt}
+                >
+                  {savingPrompt ? 'Saving...' : 'Save Prompt'}
+                </Button>
               </>
             )}
-          </button>
+          </div>
         </div>
 
-        <div className="bg-black/60 rounded-xl p-3 border border-white/10 font-mono text-[11px] text-neutral-300 max-h-24 overflow-y-auto whitespace-pre-wrap select-all">
-          {CANONICAL_VECTOR_PROMPT}
-        </div>
+        {editingPrompt ? (
+          <textarea
+            value={promptDraft}
+            onChange={(e) => setPromptDraft(e.target.value)}
+            rows={9}
+            className="w-full bg-black/70 rounded-2xl p-3.5 border border-white/25 font-mono text-xs text-neutral-200 focus:outline-none focus:border-white/60 resize-y"
+          />
+        ) : (
+          <div className="bg-black/50 rounded-2xl p-3.5 border border-white/10 font-mono text-[11px] text-neutral-300 max-h-36 overflow-y-auto whitespace-pre-wrap select-all">
+            {vectorPrompt}
+          </div>
+        )}
       </div>
 
       {/* =========================================================
@@ -512,57 +542,35 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
               (c) => c.animeId === cat.slug || c.categoryId?._id === cat._id
             ).length;
             const isSelected = filterCategory === cat.slug || filterCategory === cat._id;
-            const verseColor = cat.color || '#F97316';
 
             return (
               <div
                 key={cat._id}
                 onClick={() => setFilterCategory(cat.slug || cat._id)}
-                className={`p-3.5 rounded-2xl text-left transition-all duration-200 cursor-pointer relative flex flex-col justify-between group backdrop-blur-md border ${
+                className={`p-4 rounded-2xl text-left transition-all duration-200 cursor-pointer relative flex flex-col justify-between group backdrop-blur-md ${
                   isSelected
-                    ? 'border-2 shadow-lg ring-1'
-                    : 'glass-panel hover:border-white/20 hover:bg-white/[0.04]'
+                    ? 'bg-white/[0.08] border border-white/40'
+                    : 'bg-white/[0.02] hover:bg-white/[0.05] border border-transparent'
                 }`}
-                style={{
-                  borderColor: isSelected ? verseColor : undefined,
-                  boxShadow: isSelected ? `0 10px 25px -5px ${verseColor}25` : undefined
-                }}
               >
-                {/* Verse Top Accent Indicator */}
-                <div
-                  className="absolute top-0 left-4 right-4 h-[2.5px] rounded-b-full opacity-80"
-                  style={{ backgroundColor: verseColor }}
-                />
-
                 <div className="flex items-center justify-between w-full mb-2">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full border border-white/20"
-                    style={{ backgroundColor: verseColor }}
-                  />
+                  <span className="w-2 h-2 rounded-full bg-white/60" />
 
-                  {/* Character Count Badge */}
-                  <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: `${verseColor}20`,
-                      color: verseColor
-                    }}
-                  >
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/[0.06] text-zinc-300">
                     {count} {count === 1 ? 'char' : 'chars'}
                   </span>
                 </div>
 
                 <div className="mt-1">
-                  <h3 className="text-subheadline font-bold text-label truncate" title={cat.name}>
+                  <h3 className="text-subheadline font-bold text-white truncate" title={cat.name}>
                     {cat.name}
                   </h3>
-                  <p className="text-[11px] text-label-3 font-mono mt-0.5 truncate">
+                  <p className="text-[11px] text-zinc-400 font-mono mt-0.5 truncate">
                     /{cat.slug || 'verse'}
                   </p>
                 </div>
 
-                {/* Direct Action Bar on Verse Card */}
-                <div className="flex items-center justify-between pt-2.5 mt-2 border-t border-separator/30">
+                <div className="flex items-center justify-between pt-2.5 mt-2">
                   <span className="text-[10px] text-label-3 font-medium uppercase tracking-wider">
                     {isSelected ? 'Viewing' : 'Filter'}
                   </span>
@@ -575,20 +583,19 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
                         e.stopPropagation();
                         openAiStudio(cat);
                       }}
-                      className="w-6 h-6 rounded-lg bg-purple-500/15 hover:bg-purple-600 hover:text-white text-purple-400 flex items-center justify-center transition-all cursor-pointer shadow-sm active:scale-95"
+                      className="w-7 h-7 rounded-full border border-white/20 hover:border-white/50 text-neutral-300 hover:text-white flex items-center justify-center transition-all cursor-pointer active:scale-95"
                       title={`Generate AI character for ${cat.name}`}
                     >
                       <Sparkles size={12} />
                     </button>
 
-                    {/* "+" ICON: 1-Click Shortcut to Add Character directly to this Verse! */}
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         openCreateSheet(cat);
                       }}
-                      className="w-6 h-6 rounded-lg bg-surface-2 hover:bg-accent hover:text-white text-label-2 flex items-center justify-center transition-all cursor-pointer shadow-sm active:scale-95"
+                      className="w-7 h-7 rounded-full border border-white/20 hover:border-white/50 text-neutral-300 hover:text-white flex items-center justify-center transition-all cursor-pointer active:scale-95"
                       title={`Add character directly to ${cat.name}`}
                     >
                       <Plus size={13} />
@@ -666,18 +673,10 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
                   key={g}
                   type="button"
                   onClick={() => setFilterGender(g)}
-                  className={`px-3 py-1 rounded-lg text-footnote font-semibold capitalize transition-all cursor-pointer ${
+                  className={`px-3.5 py-1 rounded-full text-xs font-semibold capitalize transition-all cursor-pointer ${
                     filterGender === g
-                      ? g === 'male'
-                        ? 'bg-blue-600/35 text-blue-300 border border-blue-400/50 shadow-sm shadow-blue-500/20'
-                        : g === 'female'
-                        ? 'bg-pink-600/35 text-pink-300 border border-pink-400/50 shadow-sm shadow-pink-500/20'
-                        : 'bg-accent text-label shadow-sm'
-                      : g === 'male'
-                      ? 'text-blue-300/60 hover:text-blue-300 hover:bg-blue-500/10'
-                      : g === 'female'
-                      ? 'text-pink-300/60 hover:text-pink-300 hover:bg-pink-500/10'
-                      : 'text-label-2 hover:text-label hover:bg-white/5'
+                      ? 'bg-white text-black'
+                      : 'text-neutral-300 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   {g} ({genderCount})
@@ -728,48 +727,28 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
         </div>
       ) : (
         /* Character Cards Grid: Perfectly framed with ZERO clipping */
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-          {filteredCharacters.map((char) => {
-            const animeColor = char.categoryId?.color || char.color || '#F97316';
-            return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5">
+          {filteredCharacters.map((char) => (
               <div
                 key={char._id}
-                className="glass-panel rounded-2xl p-4 flex flex-col justify-between group hover:border-white/20 transition-all shadow-md relative overflow-hidden"
+                className="bg-white/[0.02] hover:bg-white/[0.05] backdrop-blur-md rounded-3xl p-4 flex flex-col justify-between group transition-all relative overflow-hidden"
               >
                 {/* Status Indicator & Gender Pill */}
                 <div className="flex items-center justify-between mb-3 z-10">
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold"
-                    style={{
-                      backgroundColor: `${animeColor}20`,
-                      color: animeColor,
-                      border: `1px solid ${animeColor}40`
-                    }}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: animeColor }} />
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-white/[0.06] text-zinc-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white/70" />
                     <span className="truncate max-w-[110px]">{char.animeName}</span>
                   </span>
 
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                      char.gender === 'female'
-                        ? 'bg-pink-500/15 text-pink-400 border border-pink-500/30'
-                        : 'bg-blue-500/15 text-blue-400 border border-blue-500/30'
-                    }`}
-                  >
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-white/[0.05] text-zinc-300">
                     {char.gender}
                   </span>
                 </div>
 
-                {/* SVG Visual Stage: Generous framing so Sakura, Obito, Naruto etc are 100% visible */}
-                <div className="w-full h-52 bg-gradient-to-b from-black/50 via-surface-2/20 to-black/70 rounded-xl p-3 flex items-center justify-center relative overflow-hidden mb-3 border border-white/5">
-                  {/* Thematic Pedestal Glow */}
-                  <div
-                    className="absolute bottom-2 w-32 h-6 rounded-[100%] blur-md pointer-events-none opacity-50"
-                    style={{ backgroundColor: animeColor }}
-                  />
+                {/* SVG Visual Stage */}
+                <div className="w-full h-52 bg-black/40 rounded-2xl p-3 flex items-center justify-center relative overflow-hidden mb-3">
+                  <div className="absolute bottom-2 w-32 h-6 rounded-[100%] bg-white/10 blur-md pointer-events-none" />
 
-                  {/* Rendered SVG Character with object-contain */}
                   <div
                     className="w-full h-full flex items-center justify-center select-none pointer-events-none [&>svg]:max-h-full [&>svg]:max-w-full [&>svg]:w-auto [&>svg]:h-full [&>svg]:object-contain mx-auto transition-transform duration-300 group-hover:scale-105"
                     dangerouslySetInnerHTML={{ __html: char.svg }}
@@ -778,28 +757,28 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
 
                 {/* Character Name & Details */}
                 <div className="mb-3 text-center">
-                  <h3 className="text-headline font-bold text-label truncate" title={char.name}>
+                  <h3 className="text-headline font-bold text-white truncate" title={char.name}>
                     {char.name}
                   </h3>
-                  <p className="text-footnote text-label-3 font-mono mt-0.5 truncate">
-                    ID: {char.characterId}
+                  <p className="text-xs text-neutral-400 font-mono mt-0.5 truncate">
+                    {char.characterId}
                   </p>
                 </div>
 
                 {/* Card Action Buttons */}
-                <div className="flex items-center justify-between pt-3 border-t border-separator/40">
+                <div className="flex items-center justify-between pt-3 border-t border-white/10">
                   <button
                     type="button"
                     onClick={() => handleToggleActive(char)}
-                    className="flex items-center gap-1 text-[11px] font-medium transition-colors cursor-pointer"
-                    title={char.active ? 'Active in Student App' : 'Hidden from Student App'}
+                    className="flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer text-neutral-300 hover:text-white"
+                    title={char.active ? 'Visible in lobby' : 'Hidden from lobby'}
                   >
                     {char.active ? (
-                      <span className="text-green flex items-center gap-1">
+                      <span className="text-white flex items-center gap-1">
                         <CheckCircle2 size={13} /> Active
                       </span>
                     ) : (
-                      <span className="text-label-3 flex items-center gap-1">
+                      <span className="text-neutral-500 flex items-center gap-1">
                         <XCircle size={13} /> Hidden
                       </span>
                     )}
@@ -809,7 +788,7 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
                     <button
                       type="button"
                       onClick={() => openEditSheet(char)}
-                      className="w-8 h-8 rounded-lg bg-surface-2 hover:bg-surface-3 text-label-2 hover:text-label flex items-center justify-center transition-all cursor-pointer"
+                      className="w-8 h-8 rounded-full border border-white/20 hover:border-white/50 text-neutral-300 hover:text-white flex items-center justify-center transition-all cursor-pointer"
                       title="Edit Character"
                     >
                       <Edit2 size={14} />
@@ -817,7 +796,7 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
                     <button
                       type="button"
                       onClick={() => setDeleteCharId(char._id)}
-                      className="w-8 h-8 rounded-lg bg-red/10 hover:bg-red/20 text-red flex items-center justify-center transition-all cursor-pointer"
+                      className="w-8 h-8 rounded-full border border-white/20 hover:border-white/50 text-neutral-400 hover:text-white flex items-center justify-center transition-all cursor-pointer"
                       title="Delete Character"
                     >
                       <Trash2 size={14} />
@@ -825,8 +804,7 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
                   </div>
                 </div>
               </div>
-            );
-          })}
+          ))}
         </div>
       )}
 
@@ -836,8 +814,8 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
       <Sheet
         isOpen={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        title={editingCharacter ? 'Edit Anime Character' : 'Add Character to Verse'}
-        description="Insert an SVG or PNG design, character name, anime universe, and gender to save to MongoDB."
+        title={editingCharacter ? 'Edit Character' : 'Add Character'}
+        description="Insert an SVG or PNG design, character name, category, and gender."
         footer={
           <div className="flex items-center justify-end gap-3 w-full">
             <Button
@@ -853,7 +831,6 @@ Generate the complete, ready-to-use vector code for [CHARACTER_NAME] now.`;
               variant="primary"
               onClick={handleSaveCharacter}
               disabled={saving}
-              className="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-extrabold px-6"
             >
               {saving ? 'Confirming...' : 'Confirm'}
             </Button>

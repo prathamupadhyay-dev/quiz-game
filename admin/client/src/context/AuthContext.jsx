@@ -30,7 +30,9 @@ export function AuthProvider({ children }) {
 
       try {
         const data = await api.getMe();
-        if (data.user && data.user.role === 'admin') {
+        const uRole = (data.user?.role || '').toLowerCase();
+        const uRoles = Array.isArray(data.user?.roles) ? data.user.roles.map((r) => String(r).toLowerCase()) : [];
+        if (data.user && (uRole === 'admin' || uRoles.includes('admin'))) {
           setUser(data.user);
           localStorage.setItem('zync_token', token);
           localStorage.setItem('zync_user', JSON.stringify(data.user));

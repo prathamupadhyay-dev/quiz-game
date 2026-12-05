@@ -1,40 +1,35 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import ShinyText from './reactbits/ShinyText';
+import StarBorder from './reactbits/StarBorder';
 import {
   Settings,
   X,
-  Layers,
-  User,
-  Key,
-  LogOut,
-  Shield,
-  Palette,
-  Presentation,
-  ShieldAlert,
-  Gamepad2,
   Lock,
   Check,
-  ChevronRight,
   ArrowLeft,
-  AlertCircle
+  AlertCircle,
+  Pencil
 } from 'lucide-react';
 
 /**
- * Universal ZYNC Navigation & Settings Component:
- * 1. Fixed Top-Middle: React Bits ShinyText ZYNC Branding.
- * 2. Fixed Top-Right: Noticeable Settings Icon Button (no colored orb).
- * 3. Centered Floating Modal Box:
- *    - Red 'X' Close Button on Top-Right.
- *    - User Info (Username, Role - No Emails).
- *    - Transitions into Modes/Portals (all 5 visible; click opens fresh portal with same account).
- *    - Transitions into Change Username Form.
- *    - Transitions into Change Password Form.
- *    - Sign Out.
+ * Universal ZYNC Navigation & Settings Component (Pure Black & Silver Monochrome):
+ * - Top-Middle: ZYNC silver wordmark (unless hideBrand is true).
+ * - Top-Right: Floating Settings Gear Button (unless hideSettings is true).
+ * - Modal Window:
+ *   - Centered username + right-side Pen icon button (no avatar box).
+ *   - Access roles summary & current Mode beneath username (no bubbles).
+ *   - 5 floating StarBorder portal buttons (Admin, Moderator, Presenter, Creator, User) without icons + Sign Out.
+ *   - Clicking Pen reveals Change Username & Change Password buttons; each opens its clean form with Done.
  */
-export default function PortalSwitcher({ current = 'presentor', currentUser = null, hideSettings = false }) {
+export default function PortalSwitcher({
+  current = 'admin',
+  currentUser = null,
+  hideSettings = false,
+  hideBrand = false
+}) {
   const [isOpen, setIsOpen] = useState(false);
-  const [activeView, setActiveView] = useState('menu'); // 'menu' | 'modes' | 'change-username' | 'change-password'
-  
+  const [activeView, setActiveView] = useState('menu'); // 'menu' | 'edit-options' | 'change-username' | 'change-password'
+
   // Change Username State
   const [newUsername, setNewUsername] = useState('');
   const [usernameLoading, setUsernameLoading] = useState(false);
@@ -77,75 +72,50 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
     localStorage.getItem('zync_student_token') ||
     '';
 
-  const rawRole = (user?.role || 'presentor').toLowerCase();
+  const normalizeSingleRole = (role) => {
+    const s = String(role || 'user').toLowerCase();
+    if (s === 'student') return 'user';
+    if (s === 'teacher') return 'presentor';
+    if (s === 'principal') return 'creator';
+    return s;
+  };
 
-  // All 5 ZYNC Modes - All 5 are visible to everyone
-  // Renamed Student -> User
+  const effectiveRoles = (() => {
+    const rawList =
+      Array.isArray(user?.roles) && user.roles.length > 0
+        ? user.roles
+        : [user?.role || (current === 'presenter' ? 'presentor' : current) || 'user'];
+    return Array.from(new Set(rawList.map(normalizeSingleRole)));
+  })();
+
+  const ROLE_DISPLAY = {
+    admin: 'Administrator',
+    moderator: 'Moderator',
+    presentor: 'Presenter',
+    creator: 'Creator',
+    user: 'User'
+  };
+
+  const accessSummary = effectiveRoles.map((r) => ROLE_DISPLAY[r] || r).join(', ');
+
+  // 5 Direct Portal Buttons (pure typography, no icons)
   const ALL_PORTALS = [
-    {
-      id: 'admin',
-      name: 'Admin',
-      badge: 'Control Center',
-      path: '/admin',
-      port: 5171,
-      roles: ['admin'],
-      icon: Shield,
-      accent: '#38BDF8',
-      activeClass: 'border-sky-500/50 bg-sky-500/15 text-sky-300 shadow-[0_0_15px_rgba(56,189,248,0.2)]'
-    },
-    {
-      id: 'creator',
-      name: 'Creator',
-      badge: 'Quizzes & Avatars',
-      path: '/creator',
-      port: 5175,
-      roles: ['creator', 'principal', 'admin'],
-      icon: Palette,
-      accent: '#06B6D4',
-      activeClass: 'border-cyan-500/50 bg-cyan-500/15 text-cyan-300 shadow-[0_0_15px_rgba(6,182,212,0.2)]'
-    },
-    {
-      id: 'presentor',
-      name: 'Presenter',
-      badge: 'Live Arena',
-      path: '/presentor',
-      port: 5173,
-      roles: ['presentor', 'teacher', 'admin'],
-      icon: Presentation,
-      accent: '#10B981',
-      activeClass: 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300 shadow-[0_0_15px_rgba(52,211,153,0.2)]'
-    },
-    {
-      id: 'moderator',
-      name: 'Moderator',
-      badge: 'Room Supervisor',
-      path: '/moderator',
-      port: 5174,
-      roles: ['moderator', 'admin'],
-      icon: ShieldAlert,
-      accent: '#A855F7',
-      activeClass: 'border-purple-500/50 bg-purple-500/15 text-purple-300 shadow-[0_0_15px_rgba(168,85,247,0.2)]'
-    },
-    {
-      id: 'user',
-      name: 'User',
-      badge: 'Game Pad',
-      path: '/',
-      port: 5172,
-      roles: ['user', 'student', 'admin', 'creator', 'principal', 'presentor', 'teacher', 'moderator'],
-      icon: Gamepad2,
-      accent: '#5E5CE6',
-      activeClass: 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300 shadow-[0_0_15px_rgba(94,92,230,0.2)]'
-    }
+    { id: 'admin', name: 'Admin', path: '/admin', port: 5171, roles: ['admin'] },
+    { id: 'moderator', name: 'Moderator', path: '/moderator', port: 5174, roles: ['moderator', 'admin'] },
+    { id: 'presentor', name: 'Presenter', path: '/presentor', port: 5173, roles: ['presentor', 'admin'] },
+    { id: 'creator', name: 'Creator', path: '/creator', port: 5175, roles: ['creator', 'admin'] },
+    { id: 'user', name: 'User', path: '/', port: 5172, roles: ['user', 'admin', 'creator', 'presentor', 'moderator'] }
   ];
 
-  // Normalized current ID
   const normalizedCurrent = (current === 'presenter' ? 'presentor' : current).toLowerCase();
+  const currentModeLabel = ALL_PORTALS.find((p) => p.id === normalizedCurrent)?.name || 'User';
 
-  // If user is not logged in, don't show the controls
   if (!user && !token) {
     return null;
   }
+
+  const portalAuthorized = (portal) =>
+    effectiveRoles.includes('admin') || portal.roles.some((r) => effectiveRoles.includes(r));
 
   const handlePortalClick = (p) => {
     const isCurrent = p.id === normalizedCurrent;
@@ -154,19 +124,16 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
       return;
     }
 
-    const isAuthorized = p.roles.includes(rawRole);
-    if (!isAuthorized) {
-      setAccessDeniedNotice(`Locked: The ${p.name} module requires ${p.roles.map(r => r.toUpperCase()).join(' or ')} permission.`);
+    if (!portalAuthorized(p)) {
+      setAccessDeniedNotice(
+        `Locked: ${p.name} requires ${p.roles.map((r) => ROLE_DISPLAY[r] || r).join(' or ')} access.`
+      );
       setTimeout(() => setAccessDeniedNotice(null), 4000);
       return;
     }
 
-    if (token) {
-      localStorage.setItem('zync_token', token);
-    }
-    if (user) {
-      localStorage.setItem('zync_user', JSON.stringify(user));
-    }
+    if (token) localStorage.setItem('zync_token', token);
+    if (user) localStorage.setItem('zync_user', JSON.stringify(user));
 
     const isMultiPortDev = ['5171', '5172', '5173', '5174', '5175'].includes(window.location.port);
     if (isMultiPortDev) {
@@ -210,12 +177,26 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
       setUsernameStatus({ type: 'success', message: 'Username updated successfully!' });
       const updatedUser = data.user || { ...user, username: clean, name: clean };
       setUser(updatedUser);
-      localStorage.setItem('zync_user', JSON.stringify(updatedUser));
+      [
+        'zync_user',
+        'zync_admin_user',
+        'zync_creator_user',
+        'zync_principal_user',
+        'zync_teacher_user',
+        'zync_moderator_user'
+      ].forEach((k) => {
+        if (localStorage.getItem(k) || k === 'zync_user') {
+          localStorage.setItem(k, JSON.stringify(updatedUser));
+        }
+      });
+      if (data.token) {
+        localStorage.setItem('zync_token', data.token);
+      }
       setNewUsername('');
       setTimeout(() => {
         setActiveView('menu');
         setUsernameStatus(null);
-      }, 1500);
+      }, 1000);
     } catch (err) {
       setUsernameStatus({ type: 'error', message: err.message });
     } finally {
@@ -258,7 +239,7 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
       setTimeout(() => {
         setActiveView('menu');
         setPasswordStatus(null);
-      }, 1500);
+      }, 1000);
     } catch (err) {
       setPasswordStatus({ type: 'error', message: err.message });
     } finally {
@@ -295,134 +276,181 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
 
   return (
     <>
-      {/* =========================================================
-          1. TOP-MIDDLE REACT BITS SHINY ZYNC
-      ========================================================= */}
-      <div className="fixed top-3.5 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center justify-center select-none">
-        <ShinyText
-          text="ZYNC"
-          speed={3}
-          className="text-xl sm:text-2xl font-black tracking-widest text-white drop-shadow-[0_0_20px_rgba(255,255,255,0.35)]"
-        />
-      </div>
+      {/* TOP-MIDDLE SHINY SILVER BRANDING */}
+      {!hideBrand && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center justify-center select-none">
+          <ShinyText
+            text="ZYNC"
+            speed={3}
+            className="text-xl sm:text-2xl font-black tracking-[0.22em] text-white"
+          />
+        </div>
+      )}
 
-      {/* =========================================================
-          2. TOP-RIGHT NOTICEABLE SETTINGS BUTTON (NO ORB)
-      ========================================================= */}
+      {/* TOP-RIGHT FLOATING SETTINGS BUTTON */}
       {!hideSettings && (
         <div className="fixed top-3.5 right-4 z-50 select-none">
           <button
             type="button"
-            onClick={() => {
-              setIsOpen(true);
-              setActiveView('menu');
-              setAccessDeniedNotice(null);
-            }}
-            className="group w-11 h-11 rounded-2xl bg-[#121214]/90 hover:bg-[#1f1f24] border border-white/20 hover:border-white/40 backdrop-blur-2xl shadow-2xl flex items-center justify-center text-white/90 hover:text-white transition-all cursor-pointer active:scale-95 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
-            title="Settings & Portal Switcher"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent('zync:warp', { detail: { duration: 400 } }));
+                setIsOpen(true);
+                setActiveView('menu');
+                setAccessDeniedNotice(null);
+              }}
+            className="group w-11 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 hover:border-white/45 backdrop-blur-xl flex items-center justify-center text-white/85 hover:text-white transition-all cursor-pointer active:scale-95"
+            title="Settings"
           >
-            <Settings size={22} className="transition-transform duration-300 group-hover:rotate-45 text-neutral-200 group-hover:text-white" />
+            <Settings size={20} className="transition-transform duration-300 group-hover:rotate-45" />
           </button>
         </div>
       )}
 
-      {/* =========================================================
-          3. CENTERED FLOATING SETTINGS MODAL WINDOW
-      ========================================================= */}
+      {/* CENTERED MONOCHROME FLOATING SETTINGS MODAL */}
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xl animate-in fade-in duration-150 select-none">
-          <div className="w-full max-w-md bg-[#121214]/98 border border-white/20 backdrop-blur-3xl rounded-3xl p-6 sm:p-7 shadow-[0_25px_70px_rgba(0,0,0,0.95)] relative text-white space-y-5 animate-in zoom-in-95 duration-200">
-            {/* Red Cross Close Button on Top-Right */}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-2xl animate-in fade-in duration-150 select-none">
+          <div className="w-full max-w-md bg-white/[0.02] border border-white/10 backdrop-blur-3xl rounded-[32px] p-7 sm:p-8 shadow-[0_25px_70px_rgba(0,0,0,0.9)] relative text-white space-y-6 animate-in zoom-in-95 duration-200">
+            {/* Close Button */}
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="absolute top-4 right-4 w-8 h-8 rounded-full bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/30 flex items-center justify-center transition-all cursor-pointer active:scale-95 shadow-md"
-              title="Close Settings"
+              className="absolute top-5 right-5 w-9 h-9 rounded-full bg-transparent hover:bg-white/10 text-neutral-400 hover:text-white border border-white/20 flex items-center justify-center transition-all cursor-pointer active:scale-95"
+              title="Close"
             >
               <X size={16} strokeWidth={2.5} />
             </button>
 
-            {/* User Account Info Header (No Email) */}
-            <div className="flex items-center gap-3 pb-4 border-b border-white/10 pr-10">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#5E5CE6] to-[#06B6D4] flex items-center justify-center font-black text-base text-white shadow-lg shrink-0">
-                {(user?.username || user?.name || 'U').charAt(0).toUpperCase()}
+            {/* Centered User Account Info */}
+            <div className="text-center pb-2 px-6 space-y-2">
+              <div className="inline-flex items-center justify-center gap-2.5 max-w-full">
+                <ShinyText
+                  text={user?.username || user?.name || 'User'}
+                  speed={3}
+                  className="text-2xl sm:text-3xl font-black truncate tracking-tight"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveView((prev) => (prev === 'edit-options' ? 'menu' : 'edit-options'));
+                    setAccessDeniedNotice(null);
+                    setUsernameStatus(null);
+                    setPasswordStatus(null);
+                  }}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition cursor-pointer shrink-0 ${
+                    activeView === 'edit-options' || activeView === 'change-username' || activeView === 'change-password'
+                      ? 'bg-white text-black border-white'
+                      : 'bg-transparent border-white/20 hover:border-white/50 text-neutral-300 hover:text-white'
+                  }`}
+                  title="Edit Username or Password"
+                >
+                  <Pencil size={13} />
+                </button>
               </div>
-              <div className="min-w-0">
-                <div className="text-base font-extrabold text-white truncate leading-tight">
-                  {user?.username || user?.name || 'User'}
-                </div>
-                <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-neutral-300 border border-white/10">
-                    {rawRole === 'student' ? 'USER' : rawRole.toUpperCase()}
-                  </span>
-                  <span className="text-[11px] font-mono text-neutral-400">
-                    Active Mode: <span className="text-white capitalize">{normalizedCurrent === 'presentor' ? 'Presenter' : normalizedCurrent}</span>
-                  </span>
-                </div>
+
+              <div className="text-xs text-neutral-400">
+                Access: <span className="text-white font-semibold">{accessSummary}</span>
+              </div>
+              <div className="text-xs text-neutral-400">
+                Mode: <span className="text-white font-semibold">{currentModeLabel}</span>
               </div>
             </div>
 
-            {/* Access Denied Warning Toast */}
+            {/* Access Notice */}
             {accessDeniedNotice && (
-              <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2 animate-pulse">
-                <AlertCircle size={16} className="shrink-0 text-rose-400" />
+              <div className="p-3 rounded-2xl bg-white/[0.06] border border-white/25 text-white text-xs flex items-center gap-2">
+                <AlertCircle size={15} className="shrink-0 text-neutral-300" />
                 <span className="leading-snug">{accessDeniedNotice}</span>
               </div>
             )}
 
-            {/* VIEW 1: MAIN MENU */}
+            {/* VIEW 1: 5 DIRECT PORTAL FLOATING BUTTONS + SIGN OUT */}
             {activeView === 'menu' && (
-              <div className="space-y-2.5">
-                {/* 1. Modes & Portals Button */}
-                <button
-                  type="button"
-                  onClick={() => setActiveView('modes')}
-                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 transition-all cursor-pointer group text-left"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center shrink-0">
-                      <Layers size={18} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white group-hover:text-indigo-300 transition-colors">
-                        Modes & Portals
-                      </div>
-                      <div className="text-[11px] font-mono text-neutral-400">
-                        Switch active workspace (5 modes)
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-neutral-500 group-hover:text-white transition-colors" />
-                </button>
+              <div className="space-y-3">
+                {ALL_PORTALS.map((portal) => {
+                  const isCurrent = portal.id === normalizedCurrent;
+                  const isAuthorized = portalAuthorized(portal);
 
-                {/* 2. Change Username Button */}
-                <button
+                  if (!isAuthorized) {
+                    return (
+                      <button
+                        key={portal.id}
+                        type="button"
+                        onClick={() => handlePortalClick(portal)}
+                        className="w-full h-12 rounded-full bg-transparent border border-white/10 text-neutral-600 px-6 flex items-center justify-between text-base font-bold cursor-not-allowed transition opacity-60"
+                      >
+                        <span>{portal.name}</span>
+                        <Lock size={14} />
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <StarBorder
+                      key={portal.id}
+                      as="button"
+                      type="button"
+                      onClick={() => handlePortalClick(portal)}
+                      color="#E4E4E7"
+                      speed="4s"
+                      className="w-full cursor-pointer transition-transform active:scale-[0.98]"
+                      innerClassName={`w-full h-12 px-6 flex items-center justify-center text-base font-bold ${
+                        isCurrent
+                          ? '!bg-white !text-black !border-white shadow-lg'
+                          : '!bg-transparent hover:!bg-white/[0.08] !border-white/25 text-white'
+                      }`}
+                    >
+                      <span>{portal.name}</span>
+                    </StarBorder>
+                  );
+                })}
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="w-full h-12 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 hover:border-white/45 text-neutral-300 hover:text-white text-sm font-bold transition cursor-pointer active:scale-[0.98]"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 2: EDIT OPTIONS (Shown when clicking Pen icon) */}
+            {activeView === 'edit-options' && (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 pb-1 border-b border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('menu')}
+                    className="w-8 h-8 rounded-full border border-white/15 hover:border-white/40 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
+                    title="Back"
+                  >
+                    <ArrowLeft size={14} />
+                  </button>
+                  <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
+                    Account Options
+                  </span>
+                </div>
+
+                <StarBorder
+                  as="button"
                   type="button"
                   onClick={() => {
                     setActiveView('change-username');
                     setNewUsername('');
                     setUsernameStatus(null);
                   }}
-                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 transition-all cursor-pointer group text-left"
+                  color="#E4E4E7"
+                  speed="4s"
+                  className="w-full cursor-pointer transition-transform active:scale-[0.98]"
+                  innerClassName="w-full h-12 px-6 flex items-center justify-center text-base font-bold text-white"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 flex items-center justify-center shrink-0">
-                      <User size={18} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors">
-                        Change Username
-                      </div>
-                      <div className="text-[11px] font-mono text-neutral-400">
-                        Update account login credential
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-neutral-500 group-hover:text-white transition-colors" />
-                </button>
+                  Change Username
+                </StarBorder>
 
-                {/* 3. Change Password Button */}
-                <button
+                <StarBorder
+                  as="button"
                   type="button"
                   onClick={() => {
                     setActiveView('change-password');
@@ -430,264 +458,135 @@ export default function PortalSwitcher({ current = 'presentor', currentUser = nu
                     setConfirmPassword('');
                     setPasswordStatus(null);
                   }}
-                  className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 hover:border-white/20 transition-all cursor-pointer group text-left"
+                  color="#E4E4E7"
+                  speed="4s"
+                  className="w-full cursor-pointer transition-transform active:scale-[0.98]"
+                  innerClassName="w-full h-12 px-6 flex items-center justify-center text-base font-bold text-white"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
-                      <Key size={18} />
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors">
-                        Change Password
-                      </div>
-                      <div className="text-[11px] font-mono text-neutral-400">
-                        Update account login password
-                      </div>
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-neutral-500 group-hover:text-white transition-colors" />
-                </button>
-
-                {/* 4. Sign Out Button */}
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="w-full h-11 rounded-2xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 hover:border-red-500/40 text-red-300 hover:text-red-200 text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer active:scale-95 shadow-lg"
-                  >
-                    <LogOut size={16} />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* VIEW 2: MODES / PORTALS LIST */}
-            {activeView === 'modes' && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 pb-1 border-b border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('menu')}
-                    className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
-                    title="Back to Menu"
-                  >
-                    <ArrowLeft size={14} />
-                  </button>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-300">
-                    Select Mode / Portal
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-1.5 max-h-[320px] overflow-y-auto pr-1">
-                  {ALL_PORTALS.map((portal) => {
-                    const isCurrent = portal.id === normalizedCurrent;
-                    const isAuthorized = portal.roles.includes(rawRole);
-                    const IconComponent = portal.icon;
-
-                    return (
-                      <button
-                        key={portal.id}
-                        type="button"
-                        onClick={() => handlePortalClick(portal)}
-                        className={`w-full flex items-center justify-between p-2.5 rounded-2xl border transition-all text-left ${
-                          isCurrent
-                            ? `${portal.activeClass} font-bold`
-                            : isAuthorized
-                            ? 'bg-white/[0.03] hover:bg-white/[0.08] border-white/10 hover:border-white/20 text-neutral-200 cursor-pointer'
-                            : 'bg-white/[0.01] border-white/[0.05] text-neutral-500 opacity-40 hover:opacity-75 cursor-not-allowed'
-                        }`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
-                              isCurrent
-                                ? 'border-white/20 text-white'
-                                : isAuthorized
-                                ? 'bg-white/[0.05] border-white/10 text-neutral-300'
-                                : 'bg-white/[0.02] border-white/[0.05] text-neutral-600'
-                            }`}
-                            style={isCurrent ? { backgroundColor: `${portal.accent}30` } : {}}
-                          >
-                            <IconComponent size={16} />
-                          </div>
-
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold leading-tight truncate flex items-center gap-1.5">
-                              <span>{portal.name}</span>
-                              {isCurrent && (
-                                <span className="text-[9px] font-mono uppercase px-1.5 py-0.2 rounded bg-white/20 text-white">
-                                  Current
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[10px] font-mono text-neutral-400 truncate">
-                              {portal.badge}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 flex items-center pl-2">
-                          {isCurrent ? (
-                            <Check size={16} className="text-emerald-400" />
-                          ) : isAuthorized ? (
-                            <ChevronRight size={16} className="text-neutral-500" />
-                          ) : (
-                            <div className="flex items-center gap-1 text-[10px] font-mono text-neutral-500 bg-white/[0.05] px-2 py-0.5 rounded-md border border-white/5">
-                              <Lock size={10} />
-                              <span>Locked</span>
-                            </div>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  Change Password
+                </StarBorder>
               </div>
             )}
 
             {/* VIEW 3: CHANGE USERNAME */}
             {activeView === 'change-username' && (
-              <form onSubmit={handleUsernameSubmit} className="space-y-3.5">
+              <form onSubmit={handleUsernameSubmit} className="space-y-4">
                 <div className="flex items-center gap-2 pb-1 border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => setActiveView('menu')}
-                    className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
-                    title="Back to Menu"
+                    onClick={() => setActiveView('edit-options')}
+                    className="w-8 h-8 rounded-full border border-white/15 hover:border-white/40 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
+                    title="Back"
                   >
                     <ArrowLeft size={14} />
                   </button>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-300">
+                  <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
                     Change Username
                   </span>
                 </div>
 
-                <div className="p-3 rounded-2xl bg-white/[0.03] border border-white/10 text-xs text-neutral-400">
-                  Current Username: <span className="text-white font-mono font-bold">{user?.username}</span>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-mono text-neutral-400 mb-1.5 uppercase tracking-wider">
-                    New Username
-                  </label>
-                  <input
-                    type="text"
-                    value={newUsername}
-                    onChange={(e) => setNewUsername(e.target.value)}
-                    placeholder="3-24 characters, letters/numbers/underscore"
-                    className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/15 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-cyan-400 font-mono tracking-wide"
-                    required
-                    autoFocus
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  placeholder="New username (3-24 chars)"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/50 font-mono"
+                  required
+                  autoFocus
+                />
 
                 {usernameStatus && (
-                  <div
-                    className={`p-2.5 rounded-xl text-xs leading-tight flex items-center gap-2 ${
-                      usernameStatus.type === 'success'
-                        ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                        : 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
-                    }`}
-                  >
+                  <div className="p-3 rounded-2xl bg-white/[0.06] border border-white/25 text-white text-xs flex items-center gap-2">
                     {usernameStatus.type === 'success' ? <Check size={14} /> : <AlertCircle size={14} />}
                     <span>{usernameStatus.message}</span>
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex items-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => setActiveView('menu')}
-                    className="flex-1 h-10 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-300 hover:text-white transition cursor-pointer"
+                    onClick={() => setActiveView('edit-options')}
+                    className="flex-1 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 text-sm font-bold text-neutral-300 hover:text-white transition cursor-pointer"
                   >
                     Cancel
                   </button>
-                  <button
+                  <StarBorder
+                    as="button"
                     type="submit"
                     disabled={usernameLoading}
-                    className="flex-1 h-10 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold text-xs transition cursor-pointer disabled:opacity-50 shadow-lg shadow-cyan-500/20"
+                    color="#FFFFFF"
+                    speed="3.5s"
+                    className="flex-1 cursor-pointer active:scale-95 transition-transform"
+                    innerClassName="w-full h-11 flex items-center justify-center text-sm font-bold text-white"
                   >
-                    {usernameLoading ? 'Updating...' : 'Save Username'}
-                  </button>
+                    {usernameLoading ? 'Saving...' : 'Done'}
+                  </StarBorder>
                 </div>
               </form>
             )}
 
             {/* VIEW 4: CHANGE PASSWORD */}
             {activeView === 'change-password' && (
-              <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+              <form onSubmit={handlePasswordSubmit} className="space-y-4">
                 <div className="flex items-center gap-2 pb-1 border-b border-white/10">
                   <button
                     type="button"
-                    onClick={() => setActiveView('menu')}
-                    className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
-                    title="Back to Menu"
+                    onClick={() => setActiveView('edit-options')}
+                    className="w-8 h-8 rounded-full border border-white/15 hover:border-white/40 flex items-center justify-center text-neutral-300 hover:text-white transition cursor-pointer"
+                    title="Back"
                   >
                     <ArrowLeft size={14} />
                   </button>
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-300">
+                  <span className="text-xs font-mono uppercase tracking-wider text-neutral-400">
                     Change Password
                   </span>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-mono text-neutral-400 mb-1.5 uppercase tracking-wider">
-                    New Password
-                  </label>
-                  <input
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min 4 characters"
-                    className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/15 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 font-mono tracking-wide"
-                    required
-                    autoFocus
-                  />
-                </div>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/50 font-mono"
+                  required
+                  autoFocus
+                />
 
-                <div>
-                  <label className="block text-[10px] font-mono text-neutral-400 mb-1.5 uppercase tracking-wider">
-                    Confirm Password
-                  </label>
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/15 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 font-mono tracking-wide"
-                    required
-                  />
-                </div>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirm password"
+                  className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/15 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/50 font-mono"
+                  required
+                />
 
                 {passwordStatus && (
-                  <div
-                    className={`p-2.5 rounded-xl text-xs leading-tight flex items-center gap-2 ${
-                      passwordStatus.type === 'success'
-                        ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                        : 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
-                    }`}
-                  >
+                  <div className="p-3 rounded-2xl bg-white/[0.06] border border-white/25 text-white text-xs flex items-center gap-2">
                     {passwordStatus.type === 'success' ? <Check size={14} /> : <AlertCircle size={14} />}
                     <span>{passwordStatus.message}</span>
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 pt-1">
+                <div className="flex items-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => setActiveView('menu')}
-                    className="flex-1 h-10 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-300 hover:text-white transition cursor-pointer"
+                    onClick={() => setActiveView('edit-options')}
+                    className="flex-1 h-11 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 text-sm font-bold text-neutral-300 hover:text-white transition cursor-pointer"
                   >
                     Cancel
                   </button>
-                  <button
+                  <StarBorder
+                    as="button"
                     type="submit"
                     disabled={passwordLoading}
-                    className="flex-1 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-xs transition cursor-pointer disabled:opacity-50 shadow-lg shadow-amber-500/20"
+                    color="#FFFFFF"
+                    speed="3.5s"
+                    className="flex-1 cursor-pointer active:scale-95 transition-transform"
+                    innerClassName="w-full h-11 flex items-center justify-center text-sm font-bold text-white"
                   >
-                    {passwordLoading ? 'Updating...' : 'Save Password'}
-                  </button>
+                    {passwordLoading ? 'Saving...' : 'Done'}
+                  </StarBorder>
                 </div>
               </form>
             )}

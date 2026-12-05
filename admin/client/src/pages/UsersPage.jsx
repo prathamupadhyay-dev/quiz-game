@@ -47,7 +47,7 @@ export default function UsersPage() {
     username: '',
     name: '',
     password: '',
-    role: 'user',
+    roles: ['user'],
     canCreateQuiz: true,
     canPresentSlides: true,
     assignedTeacherIds: []
@@ -101,13 +101,48 @@ export default function UsersPage() {
       username: '',
       name: '',
       password: '',
-      role: 'user',
+      roles: ['user'],
       canCreateQuiz: true,
       canPresentSlides: true,
       assignedTeacherIds: []
     });
     setFormError('');
     setSheetOpen(true);
+  };
+
+  const ROLE_LABELS = {
+    user: 'User',
+    student: 'User',
+    presentor: 'Presenter',
+    teacher: 'Presenter',
+    creator: 'Creator',
+    principal: 'Creator',
+    moderator: 'Moderator',
+    admin: 'Administrator'
+  };
+
+  const normalizeSingleRole = (r) => {
+    const raw = (r || 'user').toLowerCase();
+    if (raw === 'principal') return 'creator';
+    if (raw === 'teacher') return 'presentor';
+    if (raw === 'student') return 'user';
+    return raw;
+  };
+
+  const getUserRolesList = (u) => {
+    const raw = Array.isArray(u?.roles) && u.roles.length > 0 ? u.roles : [u?.role || 'user'];
+    return Array.from(new Set(raw.map(normalizeSingleRole)));
+  };
+
+  const toggleFormRole = (roleValue) => {
+    setFormData((prev) => {
+      const current = Array.isArray(prev.roles) ? prev.roles : ['user'];
+      if (current.includes(roleValue)) {
+        if (current.length <= 1) return prev;
+        return { ...prev, roles: current.filter((r) => r !== roleValue) };
+      }
+      return { ...prev, roles: [...current, roleValue] };
+    });
   };
 
   const openEditSheet = (user) => {
@@ -119,7 +154,7 @@ export default function UsersPage() {
       username: user.username || user.name || '',
       name: user.name || user.username || '',
       password: '',
-      role: user.role || 'user',
+      roles: getUserRolesList(user),
       canCreateQuiz: user.access?.canCreateQuiz ?? true,
       canPresentSlides: user.access?.canPresentSlides ?? true,
       assignedTeacherIds: assignedIds
@@ -138,6 +173,11 @@ export default function UsersPage() {
       return;
     }
 
+    if (!Array.isArray(formData.roles) || formData.roles.length === 0) {
+      setFormError('Select at least one role');
+      return;
+    }
+
     if (!editingUser && !formData.password.trim()) {
       setFormError('Password is required when creating a new user');
       return;
@@ -148,12 +188,13 @@ export default function UsersPage() {
       const payload = {
         username: cleanUsername,
         name: formData.name.trim(),
-        role: formData.role,
+        roles: formData.roles,
+        role: formData.roles[0],
         access: {
           canCreateQuiz: formData.canCreateQuiz,
           canPresentSlides: formData.canPresentSlides
         },
-        assignedTeacherIds: formData.role === 'moderator' ? formData.assignedTeacherIds : []
+        assignedTeacherIds: formData.roles.includes('moderator') ? formData.assignedTeacherIds : []
       };
 
       if (!editingUser) {
@@ -227,7 +268,7 @@ export default function UsersPage() {
 
   const roleSegments = [
     { label: 'All', value: 'all' },
-    { label: 'Admin', value: 'admin' },
+    { label: 'Administrator', value: 'admin' },
     { label: 'Creator', value: 'creator' },
     { label: 'Presenter', value: 'presentor' },
     { label: 'Moderator', value: 'moderator' },
@@ -242,24 +283,16 @@ export default function UsersPage() {
   ];
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-250">
-      {/* Page Header */}
+    <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-large-title text-label">Users</h1>
-          <p className="text-subheadline text-label-2 mt-1">
-            MongoDB platform directory &bull; Filter by role, review matches, and manage credentials
-          </p>
-        </div>
-        <Button variant="primary" onClick={openCreateSheet} className="gap-2 shrink-0">
-          <UserPlus size={18} strokeWidth={1.75} />
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tight zync-silver-text">Users</h1>
+        <Button variant="primary" onClick={openCreateSheet} className="shrink-0">
+          <UserPlus size={16} strokeWidth={2} />
           <span>Create user</span>
         </Button>
       </div>
 
-      {/* Filter, Sort and Search Bar */}
       <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        {/* Role Segmented Filter */}
         <SegmentedControl
           segments={roleSegments}
           value={roleFilter}
@@ -267,17 +300,16 @@ export default function UsersPage() {
           className="overflow-x-auto shrink-0"
         />
 
-        {/* Sort Dropdown & Search Form */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
-          <div className="flex items-center gap-2 bg-surface-2/60 border border-separator/40 rounded-field px-3 py-1.5 shrink-0">
-            <ArrowUpDown size={14} className="text-label-3" />
+          <div className="flex items-center gap-2 bg-white/[0.03] border border-white/15 rounded-full px-4 py-2 shrink-0 backdrop-blur-md">
+            <ArrowUpDown size={14} className="text-zinc-400" />
             <select
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value)}
-              className="bg-transparent text-xs text-label font-medium focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs text-white font-semibold focus:outline-none cursor-pointer"
             >
               {sortSegments.map((s) => (
-                <option key={s.value} value={s.value} className="bg-bg text-label">
+                <option key={s.value} value={s.value} className="bg-[#0B0B0D] text-white">
                   {s.label}
                 </option>
               ))}
@@ -287,7 +319,7 @@ export default function UsersPage() {
           <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 max-w-sm w-full">
             <Input
               icon={Search}
-              placeholder="Search by username or name"
+              placeholder="Search users"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full"
@@ -299,131 +331,89 @@ export default function UsersPage() {
         </div>
       </div>
 
-      {/* Users Table */}
       {loading ? (
-        <LoadingState message="Loading platform users from MongoDB" />
+        <LoadingState message="Loading users" />
       ) : error ? (
         <ErrorState title="User load failure" message={error} onRetry={fetchUsers} />
       ) : users.length === 0 ? (
         <EmptyState
           icon={Users}
-          title="No users match the criteria"
-          description="Try modifying your search or role filter, or create a new user account."
+          title="No users found"
+          description="Create a new user account to get started."
           actionLabel="Create user"
           onAction={openCreateSheet}
         />
       ) : (
-        <div className="content-card overflow-hidden">
+        <div className="rounded-3xl bg-white/[0.02] backdrop-blur-md overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-separator/40 text-footnote text-label-2 bg-surface-2/40">
-                  <th className="py-3 px-4 font-medium">User / Account</th>
-                  <th className="py-3 px-4 font-medium">Role</th>
-                  <th className="py-3 px-4 font-medium">Registered</th>
-                  <th className="py-3 px-4 font-medium">Last Online</th>
-                  <th className="py-3 px-4 font-medium">Match Stats</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                <tr className="text-xs uppercase tracking-wider text-zinc-400">
+                  <th className="py-4 px-5 font-semibold">User</th>
+                  <th className="py-4 px-4 font-semibold">Roles</th>
+                  <th className="py-4 px-4 font-semibold">Registered</th>
+                  <th className="py-4 px-4 font-semibold">Last Online</th>
+                  <th className="py-4 px-4 font-semibold">Games</th>
+                  <th className="py-4 px-5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-separator/20">
+              <tbody className="divide-y divide-white/[0.06]">
                 {users.map((u) => {
-                  const roleBadgeVariant =
-                    u.role === 'admin'
-                      ? 'admin'
-                      : u.role === 'creator' || u.role === 'principal'
-                      ? 'creator'
-                      : u.role === 'presentor' || u.role === 'teacher'
-                      ? 'presentor'
-                      : u.role === 'moderator'
-                      ? 'moderator'
-                      : 'user';
-
+                  const userRoles = getUserRolesList(u);
                   const isSuperAdmin = u.username === 'pratham';
+                  const gamesTotal = u.gamesCount ?? u.matchesPlayed ?? 0;
 
                   return (
-                    <tr key={u._id} className="h-14 hover:bg-white/[0.02] transition-colors">
-                      {/* User Account */}
-                      <td className="py-2.5 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs uppercase shadow-md ${
-                            isSuperAdmin
-                              ? 'bg-gradient-to-tr from-rose-500 to-indigo-500 text-white shadow-indigo-500/20 ring-1 ring-white/20'
-                              : 'bg-surface-2 text-label-2 border border-separator/40'
-                          }`}>
-                            {(u.username || u.name || 'U').charAt(0)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 font-bold text-sm text-label truncate">
-                              <span>{u.username || u.name}</span>
-                              {isSuperAdmin && (
-                                <span className="text-[10px] bg-gradient-to-r from-amber-400 to-yellow-500 text-black px-1.5 py-0.2 rounded-md font-extrabold uppercase tracking-wider">
-                                  Super
-                                </span>
-                              )}
-                            </div>
-                            {u.name && u.name !== u.username && (
-                              <div className="text-xs text-label-3 truncate">
-                                {u.name}
-                              </div>
-                            )}
-                          </div>
+                    <tr key={u._id} className="h-14 hover:bg-white/[0.03] transition-colors">
+                      <td className="py-3 px-5">
+                        <div className="flex items-center gap-2 font-bold text-sm text-white">
+                          <span>{u.username || u.name}</span>
+                          {isSuperAdmin && (
+                            <span className="text-[10px] bg-white text-black px-2 py-0.5 rounded-full font-extrabold uppercase tracking-wider">
+                              Super
+                            </span>
+                          )}
                         </div>
                       </td>
 
-                      {/* Role Badge */}
-                      <td className="py-2.5 px-4">
-                        <Badge variant={roleBadgeVariant}>
-                          {u.role === 'principal' ? 'creator' : u.role === 'teacher' ? 'presentor' : u.role}
-                        </Badge>
+                      <td className="py-3 px-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          {userRoles.map((r) => (
+                            <Badge key={r} variant={r}>
+                              {ROLE_LABELS[r] || 'User'}
+                            </Badge>
+                          ))}
+                        </div>
                       </td>
 
-                      {/* Registered Date */}
-                      <td className="py-2.5 px-4 text-xs font-mono text-label-2">
+                      <td className="py-3 px-4 text-xs font-mono text-neutral-300">
                         {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'N/A'}
                       </td>
 
-                      {/* Last Online */}
-                      <td className="py-2.5 px-4 text-xs font-mono text-label-2">
+                      <td className="py-3 px-4 text-xs font-mono text-neutral-300">
                         {u.lastOnline ? (
-                          <span className="flex items-center gap-1 text-emerald-400">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            {new Date(u.lastOnline).toLocaleDateString()}
-                          </span>
+                          <span>{new Date(u.lastOnline).toLocaleDateString()}</span>
                         ) : (
-                          <span className="text-label-3">Never</span>
+                          <span className="text-neutral-500">Never</span>
                         )}
                       </td>
 
-                      {/* Match Stats & History */}
-                      <td className="py-2.5 px-4">
+                      <td className="py-3 px-4">
                         <button
                           type="button"
                           onClick={() => setHistoryUser(u)}
-                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-surface-2/60 hover:bg-surface-2 border border-separator/40 text-xs font-medium text-label hover:text-accent transition cursor-pointer"
+                          className="inline-flex items-center px-3.5 py-1.5 rounded-full bg-transparent hover:bg-white/[0.08] border border-white/20 text-xs font-semibold text-white transition cursor-pointer"
                         >
-                          <Trophy size={13} className="text-amber-400" />
-                          <span>{u.matchesPlayed || 0} games</span>
-                          <span className="text-label-3">&bull;</span>
-                          <span className="font-mono text-emerald-400">{u.totalScore || 0} pts</span>
+                          <span className="font-rounded-num">{gamesTotal} {gamesTotal === 1 ? 'game' : 'games'}</span>
                         </button>
                       </td>
 
-                      {/* Status */}
-                      <td className="py-2.5 px-4">
-                        <Badge variant={u.disabled ? 'disabled' : 'active'}>
-                          {u.disabled ? 'Banned' : 'Active'}
-                        </Badge>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-2.5 px-4 text-right">
+                      <td className="py-3 px-5 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => openEditSheet(u)}
-                            className="btn-motion w-8 h-8 rounded-full flex items-center justify-center bg-surface-2 text-label-2 hover:text-label cursor-pointer"
+                            className="w-8 h-8 rounded-full flex items-center justify-center border border-white/15 hover:border-white/45 text-neutral-300 hover:text-white cursor-pointer transition"
                             title="Edit user"
                           >
                             <Edit2 size={14} strokeWidth={1.75} />
@@ -431,7 +421,7 @@ export default function UsersPage() {
                           <button
                             type="button"
                             onClick={() => openResetModal(u)}
-                            className="btn-motion w-8 h-8 rounded-full flex items-center justify-center bg-surface-2 text-label-2 hover:text-yellow cursor-pointer"
+                            className="w-8 h-8 rounded-full flex items-center justify-center border border-white/15 hover:border-white/45 text-neutral-300 hover:text-white cursor-pointer transition"
                             title="Reset password"
                           >
                             <KeyRound size={14} strokeWidth={1.75} />
@@ -440,9 +430,7 @@ export default function UsersPage() {
                             type="button"
                             onClick={() => handleToggleDisabled(u)}
                             disabled={isSuperAdmin}
-                            className={`btn-motion w-8 h-8 rounded-full flex items-center justify-center bg-surface-2 cursor-pointer disabled:opacity-30 ${
-                              u.disabled ? 'text-green hover:bg-green/10' : 'text-red hover:bg-red/10'
-                            }`}
+                            className="w-8 h-8 rounded-full flex items-center justify-center border border-white/15 hover:border-white/45 text-neutral-300 hover:text-white cursor-pointer disabled:opacity-30 transition"
                             title={u.disabled ? 'Unban account' : 'Ban account'}
                           >
                             {u.disabled ? (
@@ -455,7 +443,7 @@ export default function UsersPage() {
                             type="button"
                             onClick={() => confirmDeleteUser(u)}
                             disabled={isSuperAdmin}
-                            className="btn-motion w-8 h-8 rounded-full flex items-center justify-center bg-surface-2 text-label-3 hover:text-red hover:bg-red/10 cursor-pointer disabled:opacity-30"
+                            className="w-8 h-8 rounded-full flex items-center justify-center border border-white/15 hover:border-white/45 text-neutral-400 hover:text-white cursor-pointer disabled:opacity-30 transition"
                             title="Delete user"
                           >
                             <Trash2 size={14} strokeWidth={1.75} />
@@ -527,18 +515,40 @@ export default function UsersPage() {
             />
           )}
 
-          <Select
-            label="Role"
-            value={formData.role}
-            onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-            options={[
-              { label: 'User (Student)', value: 'user' },
-              { label: 'Presenter (Teacher)', value: 'presentor' },
-              { label: 'Creator (Principal)', value: 'creator' },
-              { label: 'Moderator', value: 'moderator' },
-              { label: 'Administrator', value: 'admin' }
-            ]}
-          />
+          <div className="space-y-2">
+            <label className="block text-subheadline text-label-2 font-medium">
+              Roles (select one or more)
+            </label>
+            <div className="space-y-2">
+              {[
+                { label: 'User', value: 'user' },
+                { label: 'Presenter', value: 'presentor' },
+                { label: 'Creator', value: 'creator' },
+                { label: 'Moderator', value: 'moderator' },
+                { label: 'Administrator', value: 'admin' }
+              ].map((roleOption) => {
+                const checked = Array.isArray(formData.roles) && formData.roles.includes(roleOption.value);
+                return (
+                  <label
+                    key={roleOption.value}
+                    className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${
+                      checked
+                        ? 'bg-accent/15 border-accent/50 text-label'
+                        : 'bg-surface-2/60 border-separator/40 text-label-2 hover:border-separator'
+                    }`}
+                  >
+                    <span className="text-sm font-medium">{roleOption.label}</span>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleFormRole(roleOption.value)}
+                      className="w-4 h-4 accent-accent cursor-pointer"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         </form>
       </Sheet>
 
@@ -561,7 +571,7 @@ export default function UsersPage() {
       >
         <form onSubmit={handleResetPassword} className="space-y-4">
           {resetSuccess && (
-            <div className="p-3.5 rounded-field bg-green/10 border border-green/30 text-subheadline text-green">
+            <div className="p-3.5 rounded-2xl bg-white/[0.06] border border-white/25 text-subheadline text-white">
               {resetSuccess}
             </div>
           )}
@@ -570,7 +580,6 @@ export default function UsersPage() {
             type="text"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            helperText="Default recommendation: Demo@123"
             required
           />
         </form>
@@ -588,7 +597,7 @@ export default function UsersPage() {
               Cancel
             </Button>
             <Button
-              variant="destructive"
+              variant="danger"
               onClick={handleDeleteUser}
               disabled={deleting}
             >
@@ -597,17 +606,17 @@ export default function UsersPage() {
           </div>
         }
       >
-        <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
+        <div className="p-3 rounded-2xl bg-white/[0.05] border border-white/20 text-xs text-neutral-300">
           All session tokens and player associations for this account will be removed.
         </div>
       </Modal>
 
-      {/* Match History Modal */}
+      {/* Games Modal */}
       <Modal
         isOpen={Boolean(historyUser)}
         onClose={() => setHistoryUser(null)}
-        title={`Match History: @${historyUser?.username || historyUser?.name}`}
-        description={`Lifetime total: ${historyUser?.matchesPlayed || 0} matches • ${historyUser?.totalScore || 0} pts`}
+        title={`Games: @${historyUser?.username || historyUser?.name}`}
+        description={`Total games: ${historyUser?.gamesCount ?? historyUser?.matchesPlayed ?? 0}`}
         footer={
           <Button variant="secondary" onClick={() => setHistoryUser(null)}>
             Close
@@ -623,7 +632,7 @@ export default function UsersPage() {
               >
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-xl bg-surface-2 flex items-center justify-center font-mono font-bold text-xs text-accent">
-                    #{h.rank || (idx + 1)}
+                    #{idx + 1}
                   </div>
                   <div>
                     <div className="text-sm font-bold text-label">
@@ -634,14 +643,14 @@ export default function UsersPage() {
                     </div>
                   </div>
                 </div>
-                <div className="font-mono font-bold text-sm text-emerald-400">
-                  +{h.score || 0} pts
-                </div>
+                <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-surface-2 text-label-2">
+                  {h.roleInGame || 'Player'}
+                </span>
               </div>
             ))
           ) : (
             <div className="py-8 text-center text-xs text-label-3 font-mono">
-              No recent match history recorded for this user.
+              No games recorded for this user.
             </div>
           )}
         </div>

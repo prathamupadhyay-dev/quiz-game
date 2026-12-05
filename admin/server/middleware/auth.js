@@ -36,7 +36,9 @@ function requireAuth(req, res, next) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.user || req.user.role !== 'admin') {
+  const role = (req.user?.role || '').toLowerCase();
+  const roles = Array.isArray(req.user?.roles) ? req.user.roles.map((r) => String(r).toLowerCase()) : [];
+  if (role !== 'admin' && !roles.includes('admin')) {
     return res.status(403).json({
       error: 'Access denied: Admin role required'
     });

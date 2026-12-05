@@ -28,6 +28,11 @@ const userSchema = new mongoose.Schema({
     enum: ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'],
     default: 'user'
   },
+  roles: {
+    type: [String],
+    enum: ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'],
+    default: undefined
+  },
   avatarConfig: {
     skinColor: { type: String, default: '#F5C7A9' },
     hairStyle: { type: String, default: 'curly' },

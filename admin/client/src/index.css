@@ -9,7 +9,7 @@
     border-color: var(--separator);
     box-sizing: border-box;
   }
-  
+
   body {
     background-color: var(--bg);
     color: var(--label);
@@ -19,22 +19,44 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     min-height: 100vh;
+    overflow-x: hidden;
   }
+
+  h1, h2, h3 {
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Silver Metallic Animated Text */
+.zync-silver-text {
+  background-image: linear-gradient(
+    115deg,
+    #71717A 0%,
+    #D4D4D8 28%,
+    #FFFFFF 50%,
+    #D4D4D8 72%,
+    #71717A 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 3.2s linear infinite;
 }
 
 /* Typography Scale */
 .text-large-title {
-  font-size: 34px;
-  line-height: 41px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 36px;
+  line-height: 42px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .text-title {
   font-size: 28px;
   line-height: 34px;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
 }
 
 .text-headline {
@@ -67,32 +89,62 @@
   letter-spacing: -0.02em;
 }
 
-/* Glass Surface (Toolbar, Sidebar, Sheets, Floating Controls) */
+/* Floating Glass Surface (Containerless, subtle translucent film) */
 .glass-panel {
-  background: var(--glass);
-  backdrop-filter: blur(32px);
-  -webkit-backdrop-filter: blur(32px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 8, 10, 0.45);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 
-/* Solid Content Card */
+/* Containerless Content Region (replaces solid matte cards and harsh borders) */
 .content-card {
-  background: var(--surface);
-  border: 1px solid var(--separator);
+  background: rgba(255, 255, 255, 0.015);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: none;
   border-radius: var(--radius-card);
 }
 
-/* iOS Interactive Motion */
+/* Interactive Motion */
 .btn-motion {
-  transition: all 250ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: all 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .btn-motion:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.1);
 }
 
 .btn-motion:active {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+/* Floating Screen Transition */
+@keyframes zync-screen-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+    filter: blur(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+.zync-screen-enter {
+  animation: zync-screen-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Hide scrollbars cleanly where desired */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* React Bits: StarBorder animations */

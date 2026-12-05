@@ -7,7 +7,7 @@ export default function SegmentedControl({
   className = ''
 }) {
   return (
-    <div className={`inline-flex items-center bg-surface-2 p-1 rounded-full border border-separator/40 ${className}`}>
+    <div className={`inline-flex items-center bg-white/[0.04] p-1 rounded-full border border-white/15 ${className}`}>
       {segments.map((seg) => {
         const isActive = seg.value === value;
         return (
@@ -15,10 +15,10 @@ export default function SegmentedControl({
             key={seg.value}
             type="button"
             onClick={() => onChange(seg.value)}
-            className={`btn-motion min-h-[36px] px-4 rounded-full text-subheadline font-medium transition-all duration-250 ease-ios select-none ${
+            className={`btn-motion min-h-[36px] px-4 rounded-full text-sm transition-all duration-200 select-none cursor-pointer ${
               isActive
-                ? 'bg-accent text-label shadow-sm'
-                : 'text-label-2 hover:text-label hover:bg-white/5'
+                ? 'bg-white text-black font-bold'
+                : 'text-neutral-300 hover:text-white hover:bg-white/[0.06] font-medium'
             }`}
           >
             {seg.label}

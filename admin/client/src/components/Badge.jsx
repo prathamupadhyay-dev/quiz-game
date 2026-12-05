@@ -6,27 +6,27 @@ export default function Badge({
   className = ''
 }) {
   const variantStyles = {
-    neutral: 'bg-surface-2 text-label-2 border border-separator/40',
-    accent: 'bg-accent/15 text-accent border border-accent/30',
-    admin: 'bg-accent/15 text-accent border border-accent/30',
-    creator: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
-    presentor: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
-    teacher: 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30',
-    principal: 'bg-amber-500/15 text-amber-300 border border-amber-500/30',
-    moderator: 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30',
-    user: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
-    student: 'bg-sky-500/15 text-sky-300 border border-sky-500/30',
-    green: 'bg-green/15 text-green border border-green/30',
-    active: 'bg-green/15 text-green border border-green/30',
-    red: 'bg-red/15 text-red border border-red/30',
-    disabled: 'bg-red/15 text-red border border-red/30',
-    blue: 'bg-blue/15 text-blue border border-blue/30',
-    yellow: 'bg-yellow/15 text-yellow border border-yellow/30'
+    neutral: 'bg-transparent text-neutral-300 border border-white/20',
+    accent: 'bg-white text-black border border-white',
+    admin: 'bg-white/[0.12] text-white border border-white/35',
+    creator: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    presentor: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    teacher: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    principal: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    moderator: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    user: 'bg-transparent text-neutral-300 border border-white/20',
+    student: 'bg-transparent text-neutral-300 border border-white/20',
+    green: 'bg-white/[0.1] text-white border border-white/30',
+    active: 'bg-white/[0.1] text-white border border-white/30',
+    red: 'bg-transparent text-neutral-400 border border-white/15',
+    disabled: 'bg-transparent text-neutral-400 border border-white/15',
+    blue: 'bg-white/[0.06] text-neutral-200 border border-white/25',
+    yellow: 'bg-white/[0.06] text-neutral-200 border border-white/25'
   };
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-footnote font-medium select-none ${
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold select-none ${
         variantStyles[variant] || variantStyles.neutral
       } ${className}`}
     >

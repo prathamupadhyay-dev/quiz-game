@@ -39,11 +39,11 @@ export default function Sheet({
       />
 
       {/* Sheet Panel */}
-      <div className="relative w-full max-w-lg h-full glass-panel flex flex-col z-10 shadow-2xl animate-in slide-in-from-right duration-250 ease-ios border-l border-white/10">
+      <div className="relative w-full max-w-lg h-full glass-panel flex flex-col z-10 shadow-2xl animate-in slide-in-from-right duration-250 ease-ios">
         {/* Header */}
-        <div className="flex items-center justify-between p-6 border-b border-separator/40 shrink-0">
+        <div className="flex items-center justify-between p-6 pb-3 shrink-0">
           <div>
-            <h2 className="text-title text-label">{title}</h2>
+            <h2 className="text-title zync-silver-text">{title}</h2>
             {description && <p className="text-subheadline text-label-2 mt-1">{description}</p>}
           </div>
           <button

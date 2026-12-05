@@ -2,12 +2,12 @@ import React from 'react';
 
 /**
  * React Bits - ShinyText
- * Holographic continuous light-sweep effect across typography.
+ * Silver metallic light-sweep effect across typography.
  */
 export default function ShinyText({
   text,
   disabled = false,
-  speed = 3,
+  speed = 3.2,
   className = ''
 }) {
   const animationDuration = `${speed}s`;
@@ -17,8 +17,8 @@ export default function ShinyText({
       className={`inline-block text-transparent bg-clip-text select-none ${className}`}
       style={{
         backgroundImage:
-          'linear-gradient(120deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 1) 50%, rgba(255, 255, 255, 0.4) 100%)',
-        backgroundSize: '200% 100%',
+          'linear-gradient(115deg, rgba(161, 161, 170, 0.55) 0%, #D4D4D8 30%, #FFFFFF 50%, #D4D4D8 70%, rgba(161, 161, 170, 0.55) 100%)',
+        backgroundSize: '220% 100%',
         animation: disabled ? 'none' : `shine ${animationDuration} linear infinite`
       }}
     >

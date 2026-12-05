@@ -86,43 +86,38 @@ export default function GamesPage() {
   const report = gameDetail?.report || null;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-250">
+    <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-large-title text-label">Quiz History & Games</h1>
-          <p className="text-subheadline text-label-2 mt-1">
-            Monitor live sessions and inspect full presenter quiz history, participants, and per-question analytics
-          </p>
-        </div>
+        <h1 className="text-4xl sm:text-5xl font-black tracking-tight zync-silver-text">Games</h1>
       </div>
 
       {/* Filters & Search */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-sm">
-          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-label-3" />
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by quiz title, presenter, or PIN"
-            className="w-full h-10 pl-9 pr-4 rounded-xl bg-surface border border-separator/40 text-sm text-label placeholder:text-label-3 focus:outline-none focus:border-accent"
+            placeholder="Search quiz, presenter, or PIN"
+            className="w-full h-11 pl-10 pr-4 rounded-full bg-white/[0.04] border border-white/15 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-white/50"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 bg-surface-2/60 p-1 rounded-xl border border-separator/30">
+        <div className="flex items-center gap-1.5 bg-white/[0.03] p-1 rounded-full border border-white/15">
           {[
-            { id: 'all', label: 'All Sessions' },
-            { id: 'ended', label: 'Completed History' },
-            { id: 'active', label: 'Live / Lobby' }
+            { id: 'all', label: 'All' },
+            { id: 'ended', label: 'Completed' },
+            { id: 'active', label: 'Live' }
           ].map((f) => (
             <button
               key={f.id}
               type="button"
               onClick={() => setStatusFilter(f.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
                 statusFilter === f.id
-                  ? 'bg-accent text-white shadow-sm'
-                  : 'text-label-2 hover:text-label'
+                  ? 'bg-white text-black'
+                  : 'text-zinc-300 hover:text-white'
               }`}
             >
               {f.label}
@@ -132,77 +127,65 @@ export default function GamesPage() {
       </div>
 
       {loading && games.length === 0 ? (
-        <LoadingState message="Loading quiz history" />
+        <LoadingState message="Loading games" />
       ) : error && games.length === 0 ? (
         <ErrorState title="Game history error" message={error} onRetry={fetchGames} />
       ) : filteredGames.length === 0 ? (
         <EmptyState
           icon={Gamepad2}
-          title="No matching sessions found"
-          description="Presenter quiz sessions and completed history will appear here."
+          title="No sessions found"
+          description="Presenter quiz sessions will appear here."
         />
       ) : (
-        <div className="content-card overflow-hidden">
+        <div className="rounded-3xl bg-white/[0.02] backdrop-blur-md overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-separator/40 text-footnote text-label-2 bg-surface-2/40">
-                  <th className="py-3 px-4 font-medium">Quiz / PIN</th>
-                  <th className="py-3 px-4 font-medium">Presenter</th>
-                  <th className="py-3 px-4 font-medium text-center">Participants</th>
-                  <th className="py-3 px-4 font-medium text-center">Questions</th>
-                  <th className="py-3 px-4 font-medium text-center">Accuracy</th>
-                  <th className="py-3 px-4 font-medium">Status</th>
-                  <th className="py-3 px-4 font-medium">Date</th>
-                  <th className="py-3 px-4 font-medium text-right">Action</th>
+                <tr className="text-xs uppercase tracking-wider text-zinc-400">
+                  <th className="py-4 px-5 font-semibold">Quiz / PIN</th>
+                  <th className="py-4 px-4 font-semibold">Presenter</th>
+                  <th className="py-4 px-4 font-semibold text-center">Participants</th>
+                  <th className="py-4 px-4 font-semibold text-center">Questions</th>
+                  <th className="py-4 px-4 font-semibold text-center">Accuracy</th>
+                  <th className="py-4 px-4 font-semibold">Status</th>
+                  <th className="py-4 px-4 font-semibold">Date</th>
+                  <th className="py-4 px-5 font-semibold text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-separator/20">
+              <tbody className="divide-y divide-white/[0.04]">
                 {filteredGames.map((g) => (
-                  <tr key={g._id} className="h-12 hover:bg-white/[0.02] transition-colors">
-                    <td className="py-2.5 px-4">
-                      <div className="text-subheadline font-semibold text-label line-clamp-1">
-                        {g.quizTitle || g.refTitle || 'Untitled Session'}
+                  <tr key={g._id} className="h-14 hover:bg-white/[0.03] transition-colors">
+                    <td className="py-3 px-5">
+                      <div className="text-sm font-semibold text-white line-clamp-1">
+                        {g.quizTitle || g.refTitle || 'Untitled'}
                       </div>
-                      <div className="text-footnote font-rounded-num text-accent font-medium">
-                        PIN {g.pin} &bull; {g.type}
+                      <div className="text-xs font-mono text-neutral-400">
+                        PIN {g.pin}
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 text-subheadline text-label-2">{g.hostName}</td>
-                    <td className="py-2.5 px-4 text-subheadline font-rounded-num text-center text-label">
+                    <td className="py-3 px-4 text-sm text-neutral-300">{g.hostName}</td>
+                    <td className="py-3 px-4 text-sm font-rounded-num text-center text-white">
                       {g.participantCount ?? g.playerCount ?? 0}
                     </td>
-                    <td className="py-2.5 px-4 text-subheadline font-rounded-num text-center text-label-2">
+                    <td className="py-3 px-4 text-sm font-rounded-num text-center text-neutral-300">
                       {g.totalQuestions || '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-subheadline font-rounded-num text-center text-emerald-400 font-semibold">
+                    <td className="py-3 px-4 text-sm font-rounded-num text-center text-white font-semibold">
                       {g.type === 'quiz' ? `${g.accuracyRate ?? 0}%` : '—'}
                     </td>
-                    <td className="py-2.5 px-4 text-subheadline">
-                      <Badge
-                        variant={
-                          g.status === 'live' || g.status === 'question'
-                            ? 'green'
-                            : g.status === 'lobby'
-                            ? 'blue'
-                            : 'neutral'
-                        }
-                      >
-                        {g.status}
-                      </Badge>
+                    <td className="py-3 px-4">
+                      <Badge variant="neutral">{g.status}</Badge>
                     </td>
-                    <td className="py-2.5 px-4 text-footnote text-label-3 whitespace-nowrap">
+                    <td className="py-3 px-4 text-xs text-neutral-400 whitespace-nowrap">
                       {new Date(g.endedAt || g.createdAt).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 text-right">
+                    <td className="py-3 px-5 text-right">
                       <Button
-                        variant="secondary"
+                        variant="primary"
                         size="sm"
                         onClick={() => handleOpenDetail(g._id)}
-                        className="gap-1.5"
                       >
-                        <BarChart3 size={14} strokeWidth={1.75} />
-                        <span>Report</span>
+                        <span>Details</span>
                       </Button>
                     </td>
                   </tr>
@@ -228,36 +211,35 @@ export default function GamesPage() {
         }
       >
         {detailLoading && !gameDetail ? (
-          <LoadingState message="Loading session report" />
+          <LoadingState message="Loading session details" />
         ) : gameDetail ? (
           <div className="space-y-5">
-            {/* Summary Bar */}
-            <div className="p-4 rounded-field bg-surface-2/60 border border-separator/40 grid grid-cols-2 sm:grid-cols-5 gap-3 text-subheadline">
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/15 grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
               <div>
-                <span className="text-footnote text-label-3 block">Presenter</span>
-                <span className="font-semibold text-label">{gameDetail.game.hostName}</span>
+                <span className="text-xs text-neutral-400 block">Presenter</span>
+                <span className="font-semibold text-white">{gameDetail.game.hostName}</span>
               </div>
               <div>
-                <span className="text-footnote text-label-3 block">Participants</span>
-                <span className="font-bold font-rounded-num text-label">
+                <span className="text-xs text-neutral-400 block">Participants</span>
+                <span className="font-bold font-rounded-num text-white">
                   {report ? report.session.totalParticipants : (gameDetail.players?.length || 0)}
                 </span>
               </div>
               <div>
-                <span className="text-footnote text-label-3 block">Questions</span>
-                <span className="font-bold font-rounded-num text-label">
+                <span className="text-xs text-neutral-400 block">Questions</span>
+                <span className="font-bold font-rounded-num text-white">
                   {report ? report.session.totalQuestions : '—'}
                 </span>
               </div>
               <div>
-                <span className="text-footnote text-label-3 block">Accuracy</span>
-                <span className="font-bold font-rounded-num text-emerald-400">
+                <span className="text-xs text-neutral-400 block">Accuracy</span>
+                <span className="font-bold font-rounded-num text-white">
                   {report ? `${report.session.overallAccuracy}%` : '—'}
                 </span>
               </div>
               <div>
                 <span className="text-footnote text-label-3 block">Unanswered Slots</span>
-                <span className="font-bold font-rounded-num text-amber-400">
+                <span className="font-bold font-rounded-num text-white">
                   {report ? report.session.totalUnansweredSlots : '—'}
                 </span>
               </div>
@@ -340,26 +322,26 @@ export default function GamesPage() {
                                 </div>
                               </td>
                               {report && (
-                                <td className="py-2 px-3 text-center text-subheadline font-rounded-num text-emerald-400">
+                                <td className="py-2 px-3 text-center text-sm font-rounded-num text-white">
                                   {p.correctCount}
                                 </td>
                               )}
                               {report && (
-                                <td className="py-2 px-3 text-center text-subheadline font-rounded-num text-rose-400">
+                                <td className="py-2 px-3 text-center text-sm font-rounded-num text-neutral-400">
                                   {p.wrongCount}
                                 </td>
                               )}
                               {report && (
-                                <td className="py-2 px-3 text-center text-subheadline font-rounded-num text-amber-400">
+                                <td className="py-2 px-3 text-center text-sm font-rounded-num text-neutral-400">
                                   {p.unansweredCount}
                                 </td>
                               )}
                               {report && (
-                                <td className="py-2 px-3 text-right text-subheadline font-rounded-num text-label-2">
+                                <td className="py-2 px-3 text-right text-sm font-rounded-num text-neutral-300">
                                   {p.accuracy}%
                                 </td>
                               )}
-                              <td className="py-2 px-3 text-right text-headline font-rounded-num font-bold text-accent">
+                              <td className="py-2 px-3 text-right text-sm font-rounded-num font-bold text-white">
                                 {p.score} pts
                               </td>
                             </tr>
@@ -378,20 +360,20 @@ export default function GamesPage() {
                 {report.questionStats.map((qs) => (
                   <div
                     key={qs.questionIndex}
-                    className="p-4 rounded-2xl bg-surface-2/50 border border-separator/40 space-y-3"
+                    className="p-4 rounded-2xl bg-white/[0.03] border border-white/15 space-y-3"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-separator/30 pb-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                       <div>
-                        <span className="text-[11px] font-mono font-bold uppercase text-accent">
+                        <span className="text-[11px] font-mono font-bold uppercase text-neutral-400">
                           Question {qs.questionNumber} &bull; Correct: {qs.correctLetter}
                         </span>
-                        <h4 className="text-sm font-semibold text-label mt-0.5">{qs.text}</h4>
+                        <h4 className="text-sm font-semibold text-white mt-0.5">{qs.text}</h4>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-rounded-num shrink-0">
-                        <Badge variant="green">
+                        <Badge variant="neutral">
                           Answered {qs.answeredCount}/{report.session.totalParticipants}
                         </Badge>
-                        <Badge variant={qs.unansweredCount > 0 ? 'yellow' : 'neutral'}>
+                        <Badge variant="neutral">
                           Unanswered: {qs.unansweredCount}
                         </Badge>
                       </div>
@@ -401,23 +383,24 @@ export default function GamesPage() {
                       {qs.options.map((opt) => (
                         <div
                           key={opt.index}
-                          className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                          className={`p-3 rounded-2xl border text-xs space-y-1.5 ${
                             opt.isCorrect
-                              ? 'bg-emerald-500/10 border-emerald-500/40'
-                              : 'bg-surface border-separator/30'
+                              ? 'bg-white/[0.12] border-white/45'
+                              : 'bg-white/[0.02] border-white/10'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className={`w-6 h-6 rounded-md flex items-center justify-center font-bold text-white shrink-0 ${
-                                opt.index === 0 ? 'bg-[#FF453A]' : opt.index === 1 ? 'bg-[#0A84FF]' : opt.index === 2 ? 'bg-[#FF9F0A]' : 'bg-[#30D158]'
-                              }`}>
+                              <span
+                                className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
+                                  opt.isCorrect ? 'bg-white text-black' : 'border border-white/25 text-white'
+                                }`}
+                              >
                                 {opt.letter}
                               </span>
-                              <span className="font-semibold text-label truncate">{opt.text}</span>
-                              {opt.isCorrect && <Check size={13} className="text-emerald-400 shrink-0 stroke-[3]" />}
+                              <span className="font-semibold text-white truncate">{opt.text}</span>
                             </div>
-                            <span className="font-rounded-num font-bold text-label-2 shrink-0">
+                            <span className="font-rounded-num font-bold text-neutral-300 shrink-0">
                               {opt.count} ({opt.percentage}%)
                             </span>
                           </div>
@@ -427,7 +410,7 @@ export default function GamesPage() {
                               {opt.chosenBy.map((u, i) => (
                                 <span
                                   key={i}
-                                  className="px-2 py-0.5 rounded-full bg-surface-2 text-[11px] text-label-2 border border-separator/30"
+                                  className="px-2 py-0.5 rounded-full bg-white/[0.06] text-[11px] text-neutral-300 border border-white/10"
                                 >
                                   {u.nickname}
                                 </span>
@@ -439,10 +422,10 @@ export default function GamesPage() {
                     </div>
 
                     {qs.unansweredBy && qs.unansweredBy.length > 0 && (
-                      <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2 flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold">Unanswered ({qs.unansweredBy.length}):</span>
+                      <div className="text-xs text-neutral-300 bg-white/[0.04] border border-white/15 rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-white">Unanswered ({qs.unansweredBy.length}):</span>
                         {qs.unansweredBy.map((name, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded-full bg-black/30 text-amber-200">
+                          <span key={i} className="px-2 py-0.5 rounded-full bg-white/10 text-neutral-200">
                             {name}
                           </span>
                         ))}

@@ -1,4 +1,5 @@
 import React from 'react';
+import StarBorder from './reactbits/StarBorder';
 
 export default function Button({
   children,
@@ -10,20 +11,38 @@ export default function Button({
   onClick,
   ...props
 }) {
-  const baseClasses = 'btn-motion inline-flex items-center justify-center rounded-full font-medium select-none cursor-pointer disabled:opacity-40 disabled:pointer-events-none disabled:cursor-not-allowed';
-
   const sizeClasses = {
-    sm: 'h-8 px-3 text-footnote gap-1.5',
-    md: 'h-11 px-5 text-subheadline gap-2',
-    lg: 'h-12 px-6 text-headline gap-2.5'
+    sm: 'h-9 px-4 text-xs gap-1.5',
+    md: 'h-11 px-6 text-sm gap-2',
+    lg: 'h-12 px-7 text-base gap-2.5'
   };
 
+  if (variant === 'primary') {
+    return (
+      <StarBorder
+        as="button"
+        type={type}
+        disabled={disabled}
+        onClick={onClick}
+        color="#E4E4E7"
+        speed="3.8s"
+        className={`cursor-pointer transition-transform active:scale-95 disabled:opacity-40 disabled:pointer-events-none ${className}`}
+        innerClassName={`inline-flex items-center justify-center font-bold text-white ${sizeClasses[size] || sizeClasses.md}`}
+        {...props}
+      >
+        {children}
+      </StarBorder>
+    );
+  }
+
+  const baseClasses =
+    'btn-motion inline-flex items-center justify-center rounded-full font-semibold select-none cursor-pointer disabled:opacity-40 disabled:pointer-events-none transition-all';
+
   const variantClasses = {
-    primary: 'bg-accent text-label shadow-sm',
-    secondary: 'bg-surface-2 text-label border border-separator/40 hover:border-separator',
-    danger: 'bg-red/15 text-red border border-red/30 hover:bg-red/25',
-    ghost: 'bg-transparent text-label-2 hover:text-label hover:bg-white/5',
-    glass: 'glass-panel text-label hover:bg-white/10'
+    secondary: 'bg-transparent hover:bg-white/[0.08] text-white border border-white/25 hover:border-white/50',
+    danger: 'bg-transparent hover:bg-white/[0.08] text-neutral-300 hover:text-white border border-white/20 hover:border-white/50',
+    ghost: 'bg-transparent text-neutral-300 hover:text-white hover:bg-white/[0.06] border border-transparent hover:border-white/15',
+    glass: 'bg-transparent hover:bg-white/[0.08] text-white border border-white/20'
   };
 
   return (
@@ -31,7 +50,7 @@ export default function Button({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      className={`${baseClasses} ${sizeClasses[size] || sizeClasses.md} ${variantClasses[variant] || variantClasses.primary} ${className}`}
+      className={`${baseClasses} ${sizeClasses[size] || sizeClasses.md} ${variantClasses[variant] || variantClasses.secondary} ${className}`}
       {...props}
     >
       {children}
