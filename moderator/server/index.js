@@ -91,15 +91,13 @@ app.get('/api/health', (req, res) => {
 // Login
 app.post('/api/auth/login', requireDb, async (req, res) => {
   try {
-    const { email, username, password } = req.body;
-    const identifier = (email || username || '').toLowerCase().trim();
+    const { username, password } = req.body;
+    const identifier = (username || '').toLowerCase().trim();
     if (!identifier || !password) {
-      return res.status(400).json({ error: 'Username/Email and password are required' });
+      return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const user = await User.findOne({
-      $or: [{ email: identifier }, { username: identifier }]
-    });
+    const user = await User.findOne({ username: identifier });
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -128,6 +126,7 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
     const payload = {
       userId: user._id,
       role: user.role,
+      username: user.username,
       name: user.name
     };
 
@@ -141,8 +140,8 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
       user: {
         userId: user._id,
         role: user.role,
+        username: user.username,
         name: user.name,
-        email: user.email,
         access: user.access
       }
     });

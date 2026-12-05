@@ -46,7 +46,6 @@ export default function UsersPage() {
   const [formData, setFormData] = useState({
     username: '',
     name: '',
-    email: '',
     password: '',
     role: 'user',
     canCreateQuiz: true,
@@ -101,7 +100,6 @@ export default function UsersPage() {
     setFormData({
       username: '',
       name: '',
-      email: '',
       password: '',
       role: 'user',
       canCreateQuiz: true,
@@ -119,8 +117,7 @@ export default function UsersPage() {
       : [];
     setFormData({
       username: user.username || user.name || '',
-      name: user.name || '',
-      email: user.email || '',
+      name: user.name || user.username || '',
       password: '',
       role: user.role || 'user',
       canCreateQuiz: user.access?.canCreateQuiz ?? true,
@@ -135,8 +132,9 @@ export default function UsersPage() {
     e.preventDefault();
     setFormError('');
 
-    if (!formData.name.trim() || !formData.email.trim()) {
-      setFormError('Name and email are required');
+    const cleanUsername = (formData.username || formData.name).toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!cleanUsername || !formData.name.trim()) {
+      setFormError('Username and full name are required');
       return;
     }
 
@@ -148,9 +146,8 @@ export default function UsersPage() {
     setSaving(true);
     try {
       const payload = {
-        username: (formData.username || formData.name).toLowerCase().replace(/[^a-z0-9_]/g, ''),
+        username: cleanUsername,
         name: formData.name.trim(),
-        email: formData.email.trim(),
         role: formData.role,
         access: {
           canCreateQuiz: formData.canCreateQuiz,
@@ -290,7 +287,7 @@ export default function UsersPage() {
           <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 max-w-sm w-full">
             <Input
               icon={Search}
-              placeholder="Search by username or email"
+              placeholder="Search by username or name"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full"
@@ -343,7 +340,7 @@ export default function UsersPage() {
                       ? 'moderator'
                       : 'user';
 
-                  const isSuperAdmin = (u.username === 'pratham' || u.email === 'pratham@zync.local');
+                  const isSuperAdmin = u.username === 'pratham';
 
                   return (
                     <tr key={u._id} className="h-14 hover:bg-white/[0.02] transition-colors">
@@ -366,9 +363,11 @@ export default function UsersPage() {
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-label-3 font-mono truncate">
-                              {u.email}
-                            </div>
+                            {u.name && u.name !== u.username && (
+                              <div className="text-xs text-label-3 truncate">
+                                {u.name}
+                              </div>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -514,15 +513,6 @@ export default function UsersPage() {
             placeholder="e.g. Pratham Upadhyay"
             value={formData.name}
             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-            required
-          />
-
-          <Input
-            label="Email address"
-            type="email"
-            placeholder="e.g. user@zync.local"
-            value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             required
           />
 

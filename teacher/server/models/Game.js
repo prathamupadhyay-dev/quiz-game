@@ -44,6 +44,14 @@ const gameSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  resultsStartedAt: {
+    type: Date,
+    default: null
+  },
+  resultsDuration: {
+    type: Number,
+    default: 6
+  },
   createdAt: {
     type: Date,
     default: Date.now

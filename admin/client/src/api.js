@@ -77,10 +77,10 @@ class ApiService {
   }
 
   // Auth
-  async login(email, password) {
+  async login(username, password) {
     const data = await this.request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ username, password })
     });
     if (data.token) {
       this.setToken(data.token);

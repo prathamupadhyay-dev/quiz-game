@@ -18,18 +18,16 @@ const PORTAL_MAP = {
 
 router.post('/login', requireDb, async (req, res) => {
   try {
-    const { email, username, password } = req.body;
-    const identifier = (email || username || '').toLowerCase().trim();
+    const { username, password } = req.body;
+    const identifier = (username || req.body.email || '').toLowerCase().trim();
 
     if (!identifier || !password) {
       return res.status(400).json({
-        error: 'Username/Email and password are required'
+        error: 'Username and password are required'
       });
     }
 
-    const user = await User.findOne({
-      $or: [{ email: identifier }, { username: identifier }]
-    });
+    const user = await User.findOne({ username: identifier });
     if (!user) {
       return res.status(401).json({
         error: 'Invalid credentials'
@@ -67,6 +65,7 @@ router.post('/login', requireDb, async (req, res) => {
     const payload = {
       userId: user._id,
       role: user.role,
+      username: user.username,
       name: user.name
     };
 
@@ -80,8 +79,8 @@ router.post('/login', requireDb, async (req, res) => {
       user: {
         userId: user._id,
         role: user.role,
-        name: user.name,
-        email: user.email
+        username: user.username,
+        name: user.name
       }
     });
   } catch (err) {
@@ -94,7 +93,7 @@ router.post('/login', requireDb, async (req, res) => {
 
 router.get('/me', requireDb, requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select('-passwordHash');
+    const user = await User.findById(req.user.userId).select('-passwordHash -email');
     if (!user) {
       return res.status(404).json({
         error: 'User not found'
@@ -109,8 +108,8 @@ router.get('/me', requireDb, requireAuth, async (req, res) => {
       user: {
         userId: user._id,
         role: user.role,
+        username: user.username,
         name: user.name,
-        email: user.email,
         access: user.access,
         assignedTeacherIds: user.assignedTeacherIds
       }

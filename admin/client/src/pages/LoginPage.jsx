@@ -8,7 +8,7 @@ import ShinyText from '../components/reactbits/ShinyText';
 import PortalSwitcher from '../components/PortalSwitcher';
 
 export default function LoginPage() {
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -19,8 +19,8 @@ export default function LoginPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email || !password) {
-      setErrorMessage('Please enter both email and password.');
+    if (!username || !password) {
+      setErrorMessage('Please enter both username and password.');
       return;
     }
 
@@ -29,7 +29,7 @@ export default function LoginPage() {
     setRedirectPortal(null);
 
     try {
-      await login(email, password);
+      await login(username, password);
       navigate('/dashboard');
     } catch (err) {
       console.error('Login error:', err);
@@ -101,13 +101,13 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="w-full space-y-3">
           <div className="space-y-1 text-left">
             <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 ml-1">
-              Email / Username
+              Username
             </label>
             <input
               type="text"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@zync.local"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="e.g. pratham"
               required
               autoComplete="username"
               className="w-full h-12 px-4 rounded-2xl bg-white/[0.04] border border-white/10 text-white placeholder-neutral-600 focus:outline-none focus:border-indigo-400 text-sm font-mono transition"

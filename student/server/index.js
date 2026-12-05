@@ -22,6 +22,13 @@ const Confused = require('./models/Confused');
 const Repeat = require('./models/Repeat');
 const Doubt = require('./models/Doubt');
 const Setting = require('./models/Setting');
+const {
+  RESULTS_DURATION_SECONDS,
+  broadcastGameUpdate,
+  advanceQuizGameIfNeeded,
+  watchActiveGame,
+  subscribeGameEvents
+} = require('../../gameSync');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
@@ -238,7 +245,6 @@ app.post('/api/auth/register', requireDb, async (req, res) => {
     const newUser = await User.create({
       username: cleanUsername,
       name: cleanUsername,
-      email: `${cleanUsername}@zync.local`,
       passwordHash,
       role: 'user',
       avatarConfig: generateRandomAvatarConfig(),
@@ -276,16 +282,14 @@ app.post('/api/auth/register', requireDb, async (req, res) => {
 // Login student account
 app.post('/api/auth/login', requireDb, async (req, res) => {
   try {
-    const { username, email, password } = req.body;
-    const identifier = (username || email || '').toLowerCase().trim();
+    const { username, password } = req.body;
+    const identifier = (username || '').toLowerCase().trim();
 
     if (!identifier || !password) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const user = await User.findOne({
-      $or: [{ username: identifier }, { email: identifier }]
-    });
+    const user = await User.findOne({ username: identifier });
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid username or password' });
@@ -549,6 +553,7 @@ app.post('/api/join', requireDb, async (req, res) => {
         duplicate.status = 'active';
         duplicate.joinedAt = new Date();
         await duplicate.save();
+        broadcastGameUpdate(game._id, { event: 'player_joined' });
 
         return res.json({
           player: {
@@ -573,6 +578,7 @@ app.post('/api/join', requireDb, async (req, res) => {
           duplicate.sessionToken = newSessionToken;
           duplicate.status = 'active';
           await duplicate.save();
+          broadcastGameUpdate(game._id, { event: 'player_joined' });
 
           return res.json({
             player: {
@@ -609,6 +615,8 @@ app.post('/api/join', requireDb, async (req, res) => {
       joinedAt: new Date()
     });
 
+    broadcastGameUpdate(game._id, { event: 'player_joined' });
+
     res.json({
       player: {
         _id: player._id,
@@ -631,15 +639,31 @@ app.post('/api/join', requireDb, async (req, res) => {
   }
 });
 
-// Real-Time Polling Endpoint (polled every 1000ms by student screen)
+// Real-Time SSE Game Sync Stream (fallback when running student server standalone)
+app.get('/api/games/:id/events', (req, res) => {
+  subscribeGameEvents(req.params.id, req, res, Game, Quiz);
+});
+
+// Real-Time Game State Endpoint (triggered by SSE + fallback polling)
 app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
   try {
     const player = req.player;
-    const game = await Game.findById(player.gameId);
+    let game = await Game.findById(player.gameId);
 
     if (!game) {
       return res.status(404).json({ error: 'Game not found' });
     }
+
+    let quiz = null;
+    if (game.type === 'quiz') {
+      quiz = await Quiz.findById(game.refId);
+      if (['countdown', 'question', 'results'].includes(game.status)) {
+        watchActiveGame(game._id, Game, Quiz);
+        game = await advanceQuizGameIfNeeded(game, quiz, Game, Quiz);
+      }
+    }
+
+    const nowMs = Date.now();
 
     // Fetch all players in this game for lobby & leaderboard
     const allPlayers = await Player.find({
@@ -663,6 +687,7 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
       return res.json({
         status: 'ended',
         type: game.type,
+        serverNow: nowMs,
         finalScore: player.score,
         finalRank: currentRank,
         podium: top3,
@@ -680,7 +705,9 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
         return res.json({
           status: 'lobby',
           type: 'quiz',
+          gameId: game._id,
           pin: game.pin,
+          serverNow: nowMs,
           countdownDuration: game.countdownDuration || 5,
           joinedPlayers: allPlayers.map((p, idx) => ({
             _id: p._id,
@@ -701,47 +728,43 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
         const duration = game.countdownDuration || 5;
         let countdownRemaining = duration;
         if (game.countdownStartedAt) {
-          const elapsed = (Date.now() - new Date(game.countdownStartedAt).getTime()) / 1000;
+          const elapsed = (nowMs - new Date(game.countdownStartedAt).getTime()) / 1000;
           countdownRemaining = Math.max(0, Math.ceil(duration - elapsed));
         }
 
-        if (countdownRemaining <= 0) {
-          game.status = 'question';
-          game.currentIndex = 0;
-          game.questionStartedAt = new Date();
-          await game.save();
-        } else {
-          return res.json({
-            status: 'countdown',
-            type: 'quiz',
-            pin: game.pin,
-            countdownDuration: duration,
-            countdownRemaining,
-            joinedPlayers: allPlayers.map((p, idx) => ({
-              _id: p._id,
-              joinOrder: idx + 1,
-              nickname: p.nickname,
-              avatarConfig: p.avatarConfig
-            })),
-            player: {
-              nickname: player.nickname,
-              score: player.score,
-              status: player.status,
-              avatarConfig: player.avatarConfig
-            }
-          });
-        }
+        return res.json({
+          status: 'countdown',
+          type: 'quiz',
+          gameId: game._id,
+          pin: game.pin,
+          serverNow: nowMs,
+          countdownStartedAt: game.countdownStartedAt,
+          countdownDuration: duration,
+          countdownRemaining,
+          joinedPlayers: allPlayers.map((p, idx) => ({
+            _id: p._id,
+            joinOrder: idx + 1,
+            nickname: p.nickname,
+            avatarConfig: p.avatarConfig
+          })),
+          player: {
+            nickname: player.nickname,
+            score: player.score,
+            status: player.status,
+            avatarConfig: player.avatarConfig
+          }
+        });
       }
 
       if (game.status === 'question') {
-        const quiz = await Quiz.findById(game.refId);
         if (!quiz || !quiz.questions[game.currentIndex]) {
           return res.status(500).json({ error: 'Question data unavailable' });
         }
 
         const q = quiz.questions[game.currentIndex];
-        const timeElapsed = (Date.now() - new Date(game.questionStartedAt).getTime()) / 1000;
-        const timeRemaining = Math.max(0, q.timeLimit - timeElapsed);
+        const timeLimit = Number(q.timeLimit) || 20;
+        const timeElapsed = (nowMs - new Date(game.questionStartedAt).getTime()) / 1000;
+        const timeRemaining = Math.max(0, timeLimit - timeElapsed);
 
         const existingAnswer = await Answer.findOne({
           gameId: game._id,
@@ -753,10 +776,12 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
         return res.json({
           status: 'question',
           type: 'quiz',
+          gameId: game._id,
+          serverNow: nowMs,
           currentIndex: game.currentIndex,
           totalQuestions: quiz.questions.length,
-          timeLimit: q.timeLimit,
-          timeRemaining: Math.round(timeRemaining),
+          timeLimit,
+          timeRemaining: Math.ceil(timeRemaining),
           questionStartedAt: game.questionStartedAt,
           hasAnswered: !!existingAnswer,
           answerChoice: existingAnswer ? existingAnswer.choice : null,
@@ -769,7 +794,6 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
       }
 
       if (game.status === 'results') {
-        const quiz = await Quiz.findById(game.refId);
         const currentQ = quiz ? quiz.questions[game.currentIndex] : null;
 
         const myAnswer = await Answer.findOne({
@@ -799,9 +823,20 @@ app.get('/api/game/state', requireDb, requirePlayer, async (req, res) => {
           delta: (p.previousRank || (idx + 1)) - (idx + 1)
         }));
 
+        const resultsDuration = Number(game.resultsDuration) || RESULTS_DURATION_SECONDS;
+        const resElapsed = game.resultsStartedAt
+          ? (nowMs - new Date(game.resultsStartedAt).getTime()) / 1000
+          : 0;
+        const resultsTimeRemaining = Math.max(0, Math.ceil(resultsDuration - resElapsed));
+
         return res.json({
           status: 'results',
           type: 'quiz',
+          gameId: game._id,
+          serverNow: nowMs,
+          resultsStartedAt: game.resultsStartedAt,
+          resultsDuration,
+          resultsTimeRemaining,
           currentIndex: game.currentIndex,
           totalQuestions: quiz?.questions?.length || 10,
           hasAnswered: !!myAnswer,
@@ -972,6 +1007,8 @@ app.post('/api/answer', requireDb, requirePlayer, async (req, res) => {
       await allPlayers[i].save();
     }
 
+    broadcastGameUpdate(game._id, { event: 'answer_submitted', questionIndex });
+
     res.json({
       success: true,
       correct: answer.correct,
@@ -1112,9 +1149,12 @@ app.post('/api/game/leave', requireDb, async (req, res) => {
     const effectiveToken = token || sessionToken;
 
     let deleted = false;
+    const affectedGameIds = new Set();
 
     // 1. Delete by session token
     if (effectiveToken) {
+      const matches = await Player.find({ sessionToken: effectiveToken }).select('gameId');
+      matches.forEach((m) => m.gameId && affectedGameIds.add(String(m.gameId)));
       const resDel = await Player.deleteMany({ sessionToken: effectiveToken });
       if (resDel.deletedCount > 0) deleted = true;
     }
@@ -1122,7 +1162,10 @@ app.post('/api/game/leave', requireDb, async (req, res) => {
     // 2. Delete by playerId
     if (playerId) {
       const resDel = await Player.findByIdAndDelete(playerId);
-      if (resDel) deleted = true;
+      if (resDel) {
+        deleted = true;
+        if (resDel.gameId) affectedGameIds.add(String(resDel.gameId));
+      }
     }
 
     // 3. Delete by nickname and pin
@@ -1133,7 +1176,10 @@ app.post('/api/game/leave', requireDb, async (req, res) => {
           gameId: game._id,
           nickname: { $regex: new RegExp(`^${nickname.trim()}$`, 'i') }
         });
-        if (resDel.deletedCount > 0) deleted = true;
+        if (resDel.deletedCount > 0) {
+          deleted = true;
+          affectedGameIds.add(String(game._id));
+        }
       }
     }
 
@@ -1142,9 +1188,14 @@ app.post('/api/game/leave', requireDb, async (req, res) => {
       const game = await Game.findOne({ pin: pin.toString().trim() });
       if (game) {
         const resDel = await Player.deleteMany({ gameId: game._id, studentId });
-        if (resDel.deletedCount > 0) deleted = true;
+        if (resDel.deletedCount > 0) {
+          deleted = true;
+          affectedGameIds.add(String(game._id));
+        }
       }
     }
+
+    affectedGameIds.forEach((gId) => broadcastGameUpdate(gId, { event: 'player_left' }));
 
     res.json({ success: true, deleted, message: 'Successfully left the lobby' });
   } catch (err) {

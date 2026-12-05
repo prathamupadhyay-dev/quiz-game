@@ -89,15 +89,13 @@ app.get('/api/health', (req, res) => {
 // Login
 app.post('/api/auth/login', requireDb, async (req, res) => {
   try {
-    const { email, username, password } = req.body;
-    const identifier = (email || username || '').toLowerCase().trim();
+    const { username, password } = req.body;
+    const identifier = (username || '').toLowerCase().trim();
     if (!identifier || !password) {
-      return res.status(400).json({ error: 'Username/Email and password are required' });
+      return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const user = await User.findOne({
-      $or: [{ email: identifier }, { username: identifier }]
-    });
+    const user = await User.findOne({ username: identifier });
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -127,6 +125,7 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
     const payload = {
       userId: user._id,
       role: user.role,
+      username: user.username,
       name: user.name
     };
 
@@ -140,8 +139,8 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
       user: {
         userId: user._id,
         role: user.role,
-        name: user.name,
-        email: user.email
+        username: user.username,
+        name: user.name
       }
     });
   } catch (err) {
@@ -152,7 +151,7 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
 // Me profile
 app.get('/api/auth/me', requireDb, requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).select('-passwordHash');
+    const user = await User.findById(req.user.userId).select('-passwordHash -email');
     if (!user || user.disabled) {
       return res.status(403).json({ error: 'User unavailable or disabled' });
     }
@@ -207,7 +206,7 @@ app.get('/api/principal/overview', requireDb, requireAuth, async (req, res) => {
 // Teacher Performance & Activity Breakdown
 app.get('/api/principal/teachers', requireDb, requireAuth, async (req, res) => {
   try {
-    const teachers = await User.find({ role: 'teacher' }).select('name email disabled createdAt');
+    const teachers = await User.find({ role: 'teacher' }).select('username name disabled createdAt');
 
     const teacherStats = await Promise.all(
       teachers.map(async (t) => {
@@ -218,8 +217,8 @@ app.get('/api/principal/teachers', requireDb, requireAuth, async (req, res) => {
 
         return {
           _id: t._id,
+          username: t.username,
           name: t.name,
-          email: t.email,
           disabled: t.disabled,
           createdAt: t.createdAt,
           quizCount,
@@ -283,7 +282,7 @@ app.get('/api/creator/quizzes', requireDb, requireAuth, async (req, res) => {
   try {
     const quizzes = await Quiz.find()
       .populate('categoryId', 'name')
-      .populate('ownerId', 'name email username')
+      .populate('ownerId', 'name username')
       .sort({ updatedAt: -1 })
       .lean();
     res.json(quizzes);

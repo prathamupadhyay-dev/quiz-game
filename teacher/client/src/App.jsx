@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import AvatarSvg from './components/AvatarSvg';
 import CharacterAvatar from './components/CharacterAvatar';
 import StarBorder from './components/reactbits/StarBorder';
@@ -32,7 +32,10 @@ import {
   UserX,
   Pause,
   MessageSquare,
-  Edit
+  Edit,
+  TrendingUp,
+  TrendingDown,
+  Crown
 } from 'lucide-react';
 
 const hyperspeedConfig = {
@@ -113,7 +116,7 @@ export default function App() {
       return null;
     }
   });
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState(null);
   const [portalNotice, setPortalNotice] = useState(null);
@@ -254,7 +257,29 @@ export default function App() {
     }
   }, [gameState?.players, selectedStudentId]);
 
-  // Poll active game state every 1000ms
+  // Clock-synced smooth timer + SSE real-time updates
+  const serverOffsetRef = useRef(0);
+  const [liveTickNow, setLiveTickNow] = useState(() => Date.now());
+  const [leaderboardSettled, setLeaderboardSettled] = useState(false);
+
+  useEffect(() => {
+    if (!activeGameId) return;
+    const tick = setInterval(() => {
+      setLiveTickNow(Date.now());
+    }, 100);
+    return () => clearInterval(tick);
+  }, [activeGameId]);
+
+  useEffect(() => {
+    if (gameState?.game?.status === 'results') {
+      setLeaderboardSettled(false);
+      const timer = setTimeout(() => setLeaderboardSettled(true), 550);
+      return () => clearTimeout(timer);
+    }
+    setLeaderboardSettled(false);
+  }, [gameState?.game?.status, gameState?.game?.currentIndex]);
+
+  // Real-time SSE sync + fallback polling for active game state
   useEffect(() => {
     if (!token || !activeGameId) return;
 
@@ -266,16 +291,39 @@ export default function App() {
         });
         if (res.ok) {
           const data = await res.json();
+          if (data.serverNow) {
+            serverOffsetRef.current = data.serverNow - Date.now();
+          }
           if (isMounted) setGameState(data);
         }
       } catch (err) {}
     };
 
     pollHostState();
-    const interval = setInterval(pollHostState, 1000);
+    const interval = setInterval(pollHostState, 1500);
+
+    let es = null;
+    try {
+      es = new EventSource(`/api/games/${activeGameId}/events`);
+      es.onmessage = (event) => {
+        if (!isMounted) return;
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.serverNow) {
+            serverOffsetRef.current = payload.serverNow - Date.now();
+          }
+          setLiveTickNow(Date.now());
+          pollHostState();
+        } catch (err) {
+          pollHostState();
+        }
+      };
+    } catch (err) {}
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      if (es) es.close();
     };
   }, [token, activeGameId]);
 
@@ -314,7 +362,7 @@ export default function App() {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ username, password })
       });
 
       const data = await res.json();
@@ -561,9 +609,26 @@ export default function App() {
     const { game, currentQuestion, optionCounts, answeredCount, totalPlayers, topLeaderboard, players } = gameState;
 
     return (
-      <div className="min-h-screen flex flex-col bg-black text-white relative overflow-hidden select-none">
-        {/* Universal Top Role-Based Portal Switcher */}
+      <div className="h-screen flex flex-col bg-black text-white relative overflow-hidden select-none">
+        {/* Universal Top-Center Shiny ZYNC + Top-Right Settings Pod (No Header Line) */}
         <PortalSwitcher current="presentor" currentUser={user} />
+
+        {/* Minimal Floating Back Button on Top-Left (Matches Settings Gear Style) */}
+        <div className="fixed top-3.5 left-4 z-50">
+          <button
+            type="button"
+            onClick={() => {
+              if (confirm('Leave arena view? The game session will remain active.')) {
+                setActiveGameId(null);
+              }
+            }}
+            className="w-11 h-11 rounded-2xl bg-[#121214]/90 hover:bg-[#1f1f24] border border-white/20 hover:border-white/40 backdrop-blur-2xl shadow-2xl flex items-center justify-center text-white/80 hover:text-white transition-all cursor-pointer active:scale-95"
+            title="Back to Quizzes"
+          >
+            <ArrowLeft size={20} />
+          </button>
+        </div>
+
         {/* React Bits: Squares Interactive Drift Grid (Emerald Cubic Theme) */}
         <Squares
           direction="diagonal"
@@ -576,49 +641,8 @@ export default function App() {
         {/* Ambient Spotlight Aura */}
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-emerald-500/10 rounded-full blur-[180px] pointer-events-none z-1" />
 
-        {/* Projector Top Bar */}
-        <header className="relative z-10 flex items-center justify-between px-8 py-4 bg-[#121214]/85 backdrop-blur-2xl border-b border-white/10">
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => {
-                if (confirm('Leave arena view? The game session will remain active.')) {
-                  setActiveGameId(null);
-                }
-              }}
-              className="w-10 h-10 rounded-2xl bg-white/[0.05] border border-white/10 text-neutral-400 hover:text-white hover:bg-white/10 transition flex items-center justify-center cursor-pointer"
-            >
-              <ArrowLeft size={18} />
-            </button>
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-black shadow-md shadow-emerald-500/30">
-                <Presentation size={18} strokeWidth={2} />
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <ShinyText text="ZYNC" speed={3} />
-                  <span className="text-[10px] font-mono font-bold tracking-widest uppercase px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                    Arena
-                  </span>
-                </div>
-                <h2 className="text-sm font-bold leading-tight text-white/90">{gameState.quiz?.title || 'Classroom Quiz'}</h2>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 bg-white/[0.05] px-4 py-2 rounded-2xl border border-white/10 text-xs font-mono text-neutral-300">
-              <Users size={15} className="text-emerald-400" />
-              <span>{totalPlayers || 0} Connected</span>
-            </div>
-
-            <div className="text-xl font-mono font-black tracking-widest px-5 py-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-black shadow-lg shadow-emerald-500/25">
-              CODE {game.pin}
-            </div>
-          </div>
-        </header>
-
         {/* Dynamic Projector Body */}
-        <main className="relative z-10 flex-1 flex flex-col p-6 sm:p-8 max-w-7xl w-full mx-auto justify-between">
+        <main className="relative z-10 flex-1 flex flex-col pt-16 pb-6 px-6 sm:px-8 max-w-7xl w-full mx-auto min-h-0">
           {/* State: Lobby or Countdown */}
           {(game.status === 'lobby' || game.status === 'countdown') && (() => {
             const selectedStudent = (players && players.find((p) => p._id === selectedStudentId)) || players?.[0];
@@ -629,51 +653,43 @@ export default function App() {
               color: '#34D399'
             };
             const isCountdown = game.status === 'countdown';
-            const countdownRemaining = gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : (game.countdownDuration || 5);
+            const syncedNowMs = liveTickNow + serverOffsetRef.current;
+            const cDuration = Number(gameState.countdownDuration || game.countdownDuration || 5);
+            const countdownRemaining = isCountdown && game.countdownStartedAt
+              ? Math.max(0, Math.ceil(cDuration - (syncedNowMs - new Date(game.countdownStartedAt).getTime()) / 1000))
+              : (gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : cDuration);
 
             return (
-              <div className="flex-1 flex flex-col justify-between py-2 space-y-4">
-                {/* Top Info Banner */}
-                <div className="flex items-center justify-between bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-2xl px-6 py-4 shadow-xl">
-                  <div className="flex items-center gap-3">
-                    <span className="w-3 h-3 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_12px_#34D399]" />
-                    <span className="text-sm font-bold text-white uppercase tracking-wider">
-                      {isCountdown ? 'Countdown Active' : 'Classroom Lobby'}
+              <div className="flex-1 flex flex-col justify-between gap-5 min-h-0">
+                {/* Centered Prominent Room Code Display */}
+                <div className="flex flex-col items-center justify-center text-center pt-1 shrink-0">
+                  <div className="inline-flex flex-col items-center px-10 py-4 rounded-3xl bg-white/[0.03] backdrop-blur-2xl border border-emerald-500/30 shadow-[0_0_50px_rgba(16,185,129,0.12)]">
+                    <span className="text-[11px] font-mono font-bold uppercase tracking-[0.35em] text-emerald-400/90 mb-1">
+                      Room Code
                     </span>
-                    <span className="text-xs text-neutral-400 font-mono hidden sm:inline">
-                      (Students join at {typeof window !== 'undefined' && window.location.hostname === 'localhost' ? 'http://localhost:5172' : (typeof window !== 'undefined' ? window.location.origin : '/')})
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-neutral-400 uppercase tracking-wider font-mono">Room Code</span>
-                    <span className="text-2xl font-black font-mono tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-5 py-2 rounded-2xl shadow-lg shadow-emerald-500/10">
+                    <span className="text-5xl sm:text-6xl font-black font-mono tracking-[0.28em] text-white pl-[0.28em] drop-shadow-[0_0_25px_rgba(52,211,153,0.35)]">
                       {game.pin}
                     </span>
                   </div>
                 </div>
 
-                {/* Main 2-Column Split: Left = Ordered List, Right = Big Character Spotlight */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-[460px]">
-                  {/* Left Column (5 cols): List by Usernames in Order of Joining */}
-                  <div className="lg:col-span-5 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-6 flex flex-col shadow-2xl">
-                    <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-4">
-                      <div className="flex items-center gap-2">
+                {/* Main 2-Column Split: Left = Scrollable Joined List, Right = Selected Character & Username */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-0">
+                  {/* Left Column (5 cols): Scrollable Joined Players List */}
+                  <div className="lg:col-span-5 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-5 sm:p-6 flex flex-col shadow-2xl min-h-0">
+                    <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-3 shrink-0">
+                      <div className="flex items-center gap-2.5">
                         <Users size={18} className="text-emerald-400" />
                         <h3 className="text-sm font-bold tracking-wider uppercase font-mono text-white">
                           Joined ({players?.length || 0})
                         </h3>
                       </div>
-                      <span className="text-xs text-neutral-400 font-mono">
-                        Arrival Order
-                      </span>
                     </div>
 
                     {/* Scrollable list */}
-                    <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 max-h-[440px]">
-                      {/* Active joined players */}
+                    <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 min-h-0">
                       {players && players.length > 0 ? (
-                        players.map((p, idx) => {
+                        players.map((p) => {
                           const isSelected = p._id === selectedStudent?._id;
                           const pCharId = p.avatarConfig?.presetOutfit || 'naruto';
                           const pChar = characterRegistry[pCharId];
@@ -683,25 +699,13 @@ export default function App() {
                               key={p._id}
                               type="button"
                               onClick={() => setSelectedStudentId(p._id)}
-                              className={`w-full flex items-center justify-between p-3.5 rounded-2xl border transition-all cursor-pointer text-left ${
+                              className={`w-full flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer text-left ${
                                 isSelected
-                                  ? 'bg-emerald-500/15 border-emerald-500/60 shadow-[0_0_20px_rgba(52,211,153,0.2)] ring-1 ring-emerald-500/50'
+                                  ? 'bg-emerald-500/15 border-emerald-500/60 shadow-[0_0_20px_rgba(52,211,153,0.18)] ring-1 ring-emerald-500/40'
                                   : 'bg-white/[0.04] border-white/5 hover:border-white/20 hover:bg-white/[0.08]'
                               }`}
                             >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                {/* Order Badge #1, #2, ... */}
-                                <span
-                                  className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono font-black text-xs shrink-0 ${
-                                    isSelected
-                                      ? 'bg-emerald-400 text-black shadow-md shadow-emerald-400/30'
-                                      : 'bg-white/[0.06] text-neutral-300 border border-white/10'
-                                  }`}
-                                >
-                                  #{p.joinOrder || (idx + 1)}
-                                </span>
-
-                                {/* Character Bust Avatar */}
+                              <div className="flex items-center gap-3 min-w-0">
                                 <div className="shrink-0">
                                   <CharacterAvatar
                                     config={p.avatarConfig}
@@ -711,18 +715,12 @@ export default function App() {
                                   />
                                 </div>
 
-                                {/* Student Nickname & Character Info */}
                                 <div className="min-w-0">
-                                  <div className="text-sm font-bold text-white truncate flex items-center gap-1.5">
-                                    <span>{p.nickname}</span>
-                                    {isSelected && (
-                                      <span className="text-[10px] bg-emerald-500 text-black font-extrabold px-1.5 py-0.2 rounded-md uppercase">
-                                        Viewing
-                                      </span>
-                                    )}
+                                  <div className="text-sm font-bold text-white truncate">
+                                    {p.nickname}
                                   </div>
                                   <div className="text-xs text-neutral-400 truncate font-medium">
-                                    {pChar?.name || pCharId} &bull; {pChar?.animeName || 'Anime'}
+                                    {pChar?.name || pCharId}
                                   </div>
                                 </div>
                               </div>
@@ -741,407 +739,535 @@ export default function App() {
                           <div className="w-14 h-14 rounded-2xl bg-white/[0.04] border border-white/10 flex items-center justify-center">
                             <Users size={24} className="text-neutral-500" />
                           </div>
-                          <div>
-                            <p className="text-sm font-semibold text-white">No active players yet</p>
-                            <p className="text-xs text-neutral-400">Players join using Code {game.pin}</p>
-                          </div>
+                          <p className="text-sm font-semibold text-white/80">Waiting for players to join...</p>
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Right Column (7 cols): Heroic Character Spotlight (Good Big View) */}
-                  <div className="lg:col-span-7 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-6 flex flex-col items-center justify-between text-center relative overflow-hidden shadow-2xl">
+                  {/* Right Column (7 cols): Character Avatar + Username Only */}
+                  <div className="lg:col-span-7 bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-6 flex flex-col items-center justify-center text-center relative overflow-hidden shadow-2xl min-h-0">
                     {selectedStudent ? (
                       <>
-                        {/* Spotlight Header */}
-                        <div className="z-10 w-full flex items-center justify-between border-b border-white/10 pb-3">
-                          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-mono font-bold uppercase tracking-wider">
-                            <Sparkles size={14} />
-                            <span>Spotlight</span>
-                          </div>
-                          <div className="text-xs font-mono text-neutral-400">
-                            Player #{selectedStudent.joinOrder || 1}
-                          </div>
-                        </div>
-
-                        {/* Ambient Spotlight Radial Glow */}
+                        {/* Ambient Character Radial Glow */}
                         <div
-                          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full blur-[120px] pointer-events-none opacity-30 transition-colors duration-500"
+                          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 rounded-full blur-[120px] pointer-events-none opacity-30 transition-colors duration-500"
                           style={{ backgroundColor: selectedCharData?.color || '#34D399' }}
                         />
 
-                        {/* Large Heroic Avatar with Pedestal (Big View) */}
-                        <div className="my-auto relative flex flex-col items-center z-10 py-2">
-                          {/* Pedestal Ground Glow */}
+                        {/* Character Avatar with Pedestal Glow */}
+                        <div className="relative flex flex-col items-center z-10">
                           <div
-                            className="absolute bottom-2 w-72 h-14 rounded-[100%] blur-2xl pointer-events-none opacity-70 transition-colors duration-500"
+                            className="absolute bottom-2 w-64 h-12 rounded-[100%] blur-2xl pointer-events-none opacity-70 transition-colors duration-500"
                             style={{
                               backgroundColor: selectedCharData?.color ? `${selectedCharData.color}60` : 'rgba(52, 211, 153, 0.5)'
                             }}
                           />
-                          <div className="absolute bottom-3 w-52 h-6 bg-white/20 rounded-[100%] blur-md pointer-events-none" />
+                          <div className="absolute bottom-3 w-44 h-5 bg-white/20 rounded-[100%] blur-md pointer-events-none" />
 
                           <CharacterAvatar
                             config={selectedStudent.avatarConfig}
                             mode="fullBody"
-                            size={320}
+                            size={270}
                             characterRegistry={characterRegistry}
                           />
                         </div>
 
-                        {/* Large Username & Character Title */}
-                        <div className="z-10 w-full pt-2">
+                        {/* Username */}
+                        <div className="z-10 w-full pt-3">
                           <h2 className="text-3xl sm:text-4xl font-black text-white tracking-wide">
                             {selectedStudent.nickname}
                           </h2>
-                          <div className="flex items-center justify-center gap-2 mt-1">
-                            <span className="text-sm sm:text-base font-bold text-white/90">
-                              {selectedCharData?.name || selectedCharId}
-                            </span>
-                            <span className="text-xs text-neutral-500">&bull;</span>
-                            <span
-                              className="text-xs sm:text-sm font-extrabold uppercase tracking-wider"
-                              style={{ color: selectedCharData?.color || '#34D399' }}
-                            >
-                              {selectedCharData?.animeName || selectedCharData?.anime || 'Anime Universe'}
-                            </span>
-                          </div>
                         </div>
                       </>
                     ) : (
-                      <div className="my-auto text-center space-y-3 z-10">
+                      <div className="text-center space-y-3 z-10">
                         <div className="w-16 h-16 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center mx-auto">
                           <Users size={28} className="text-neutral-500" />
                         </div>
-                        <h3 className="text-xl font-bold text-white">Standby</h3>
-                        <p className="text-xs text-neutral-400 max-w-xs">
-                          Waiting for students to connect. When students join, click any username to view their character!
+                        <p className="text-sm text-neutral-400 max-w-xs">
+                          Click any joined player on the left to view their character
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Bottom Action Area: Start Quiz / Countdown & Bypass */}
-                <div className="bg-white/[0.03] backdrop-blur-2xl border border-white/10 rounded-3xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+                {/* Bottom-Right Action Area: High-Craft Start Button (No Quick Start) */}
+                <div className="flex items-center justify-end gap-4 shrink-0">
                   {isCountdown ? (
-                    <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 rounded-2xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center">
-                          <Timer size={26} className="text-sky-400 animate-spin" />
-                        </div>
-                        <div>
-                          <div className="text-xs uppercase font-mono tracking-widest text-sky-400 font-bold">
-                            Countdown Active
-                          </div>
-                          <div className="text-2xl font-black text-white flex items-center gap-2">
-                            <span>Quiz starts in</span>
-                            <span className="text-3xl font-mono text-sky-300 animate-bounce">{countdownRemaining}</span>
-                            <span>seconds...</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bypass Button */}
-                      <button
-                        type="button"
-                        onClick={handleBypassGame}
-                        className="h-14 px-8 bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-black font-extrabold rounded-2xl shadow-xl shadow-amber-500/20 active:scale-95 transition flex items-center gap-2.5 text-base cursor-pointer"
-                      >
-                        <Zap size={20} fill="black" />
-                        <span>Bypass</span>
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="w-full flex flex-col sm:flex-row items-center justify-between gap-4">
-                      <div className="flex items-center gap-3 text-neutral-400 text-xs">
-                        <Users size={16} className="text-emerald-400" />
-                        <span>
-                          {players?.length || 0} players ready &bull; Countdown duration: {gameState.quiz?.lobbyCountdown || 5}s
+                    <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-3 px-5 py-3 rounded-2xl bg-sky-500/15 border border-sky-400/35 backdrop-blur-2xl">
+                        <Timer size={22} className="text-sky-400 animate-spin" />
+                        <span className="text-lg font-black text-white">
+                          Starting in <span className="font-mono text-sky-300 text-2xl">{countdownRemaining}s</span>
                         </span>
                       </div>
-
-                      <div className="flex items-center gap-3 w-full sm:w-auto">
-                        <button
-                          type="button"
-                          onClick={() => handleStartGame(true)}
-                          className="h-14 px-6 bg-white/[0.08] hover:bg-white/[0.12] border border-white/15 text-white font-bold rounded-2xl active:scale-95 transition flex items-center gap-2 text-sm cursor-pointer"
-                          title="Skip countdown and start immediately"
-                        >
-                          <Zap size={18} className="text-amber-400" />
-                          <span>Quick Start</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleStartGame(false)}
-                          disabled={!players || players.length === 0}
-                          className="h-14 px-8 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 disabled:opacity-30 disabled:cursor-not-allowed text-black font-black text-base rounded-2xl shadow-xl shadow-emerald-500/25 active:scale-95 transition flex items-center gap-2 cursor-pointer"
-                        >
-                          <Play size={20} fill="black" />
-                          <span>Start Quiz</span>
-                        </button>
-                      </div>
+                      <StarBorder
+                        as="button"
+                        type="button"
+                        onClick={handleBypassGame}
+                        color="#FBBF24"
+                        speed="3s"
+                        className="cursor-pointer active:scale-95 transition-transform shadow-2xl"
+                        innerClassName="h-14 px-7 bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black text-sm flex items-center gap-2 border-none"
+                      >
+                        <Zap size={18} fill="black" />
+                        <span>Start Now</span>
+                      </StarBorder>
                     </div>
+                  ) : (
+                    <StarBorder
+                      as="button"
+                      type="button"
+                      onClick={() => handleStartGame(false)}
+                      disabled={!players || players.length === 0}
+                      color="#10B981"
+                      speed="3s"
+                      className={`shadow-2xl transition-all ${
+                        !players || players.length === 0
+                          ? 'opacity-40 cursor-not-allowed'
+                          : 'cursor-pointer active:scale-95 hover:shadow-[0_0_30px_rgba(16,185,129,0.4)]'
+                      }`}
+                      innerClassName="h-14 px-9 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-black font-black text-base flex items-center gap-2.5 border-none"
+                    >
+                      <Play size={20} fill="black" />
+                      <span>Start Quiz</span>
+                    </StarBorder>
                   )}
                 </div>
               </div>
             );
           })()}
 
-          {/* State: Active Question */}
-          {game.status === 'question' && currentQuestion && (
-            <div className="flex-1 flex flex-col justify-between py-4 space-y-6">
-              {/* Question Header & Counter */}
-              <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                <span className="font-mono text-xs uppercase tracking-widest text-emerald-400 font-bold">
-                  Question {(game.currentIndex || 0) + 1} of {gameState.quiz?.totalQuestions || 1}
-                </span>
+          {/* State: Active Question (iOS Style, Top-Center Timer, Floating Question, A/B/C/D Options, Auto-Reveal) */}
+          {game.status === 'question' && currentQuestion && (() => {
+            const syncedNowMs = liveTickNow + serverOffsetRef.current;
+            const qLimit = Number(gameState.questionTimeLimit || currentQuestion.timeLimit || 20);
+            const qElapsed = game.questionStartedAt
+              ? Math.max(0, (syncedNowMs - new Date(game.questionStartedAt).getTime()) / 1000)
+              : 0;
+            const qRemainingExact = Math.max(0, qLimit - qElapsed);
+            const qSecondsLeft = Math.ceil(qRemainingExact);
+            const qPct = Math.max(0, Math.min(100, (qRemainingExact / qLimit) * 100));
 
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2 bg-white/[0.05] px-4 py-1.5 rounded-full border border-white/10 text-xs font-mono">
-                    <CheckCircle2 size={16} className="text-emerald-400" />
-                    <span>{answeredCount} / {totalPlayers} Answered</span>
+            const timerAccent =
+              qSecondsLeft <= 4
+                ? 'text-[#FF453A]'
+                : qSecondsLeft <= 8
+                ? 'text-[#FF9F0A]'
+                : 'text-white';
+            const barColor =
+              qSecondsLeft <= 4
+                ? 'bg-[#FF453A]'
+                : qSecondsLeft <= 8
+                ? 'bg-[#FF9F0A]'
+                : 'bg-[#30D158]';
+
+            const optionStyles = [
+              { letter: 'A', label: currentQuestion.options[0], accent: '#FF453A', tint: 'from-[#FF453A]/20 to-[#FF453A]/5', border: 'border-[#FF453A]/35', badgeBg: 'bg-[#FF453A]' },
+              { letter: 'B', label: currentQuestion.options[1], accent: '#0A84FF', tint: 'from-[#0A84FF]/20 to-[#0A84FF]/5', border: 'border-[#0A84FF]/35', badgeBg: 'bg-[#0A84FF]' },
+              { letter: 'C', label: currentQuestion.options[2], accent: '#FF9F0A', tint: 'from-[#FF9F0A]/20 to-[#FF9F0A]/5', border: 'border-[#FF9F0A]/35', badgeBg: 'bg-[#FF9F0A]' },
+              { letter: 'D', label: currentQuestion.options[3], accent: '#30D158', tint: 'from-[#30D158]/20 to-[#30D158]/5', border: 'border-[#30D158]/35', badgeBg: 'bg-[#30D158]' }
+            ];
+
+            return (
+              <div className="flex-1 flex flex-col justify-between gap-4 min-h-0">
+                {/* Top-Center Floating Timer Card (Matches Lobby Room Code Spot) */}
+                <div className="flex flex-col items-center justify-center text-center pt-1 shrink-0">
+                  <div className="inline-flex flex-col items-center min-w-[290px] sm:min-w-[340px] px-8 py-3.5 rounded-[28px] bg-white/[0.07] backdrop-blur-3xl border border-white/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_20px_50px_rgba(0,0,0,0.5)]">
+                    <div className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/60 mb-1">
+                      <span>Question {(game.currentIndex || 0) + 1} of {gameState.quiz?.totalQuestions || 1}</span>
+                      <span className="w-1 h-1 rounded-full bg-white/30" />
+                      <span className="text-emerald-300/90 tabular-nums">{answeredCount}/{totalPlayers} answered</span>
+                    </div>
+
+                    <div className={`text-4xl sm:text-5xl font-bold tracking-tight tabular-nums leading-none my-0.5 transition-colors ${timerAccent}`}>
+                      {qSecondsLeft}s
+                    </div>
+
+                    <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-2.5">
+                      <div
+                        className={`h-full rounded-full transition-all duration-100 ease-linear ${barColor}`}
+                        style={{ width: `${qPct}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Question Text Box */}
-              <div className="bg-white/[0.03] backdrop-blur-2xl p-8 rounded-3xl border border-white/10 text-center shadow-2xl my-auto">
-                <h2 className="text-3xl sm:text-4xl font-black text-white leading-tight">
-                  {currentQuestion.text}
-                </h2>
-              </div>
+                {/* Center Floating Question Text (No Container Box) */}
+                <div className="flex-1 flex items-center justify-center px-4 text-center min-h-0">
+                  <h2 className="max-w-5xl text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-tight text-white leading-[1.15] drop-shadow-[0_6px_28px_rgba(0,0,0,0.65)]">
+                    {currentQuestion.text}
+                  </h2>
+                </div>
 
-              {/* 4 Interactive Option Blocks */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {[
-                  { label: currentQuestion.options[0], color: 'from-rose-600 to-red-500', icon: Triangle },
-                  { label: currentQuestion.options[1], color: 'from-blue-600 to-cyan-500', icon: Diamond },
-                  { label: currentQuestion.options[2], color: 'from-amber-500 to-yellow-400', icon: Circle },
-                  { label: currentQuestion.options[3], color: 'from-emerald-600 to-green-500', icon: Square }
-                ].map((opt, idx) => {
-                  const Icon = opt.icon;
-                  return (
+                {/* Bottom 2x2 iOS Frosted A / B / C / D Option Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-2 shrink-0">
+                  {optionStyles.map((opt, idx) => (
                     <div
                       key={idx}
-                      className={`p-6 rounded-2xl bg-gradient-to-r ${opt.color} flex items-center gap-4 text-white font-bold text-lg shadow-xl shadow-black/40`}
+                      className={`p-5 sm:p-6 rounded-[26px] bg-gradient-to-br ${opt.tint} backdrop-blur-3xl border ${opt.border} flex items-center gap-4 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_14px_34px_rgba(0,0,0,0.4)]`}
                     >
-                      <div className="w-10 h-10 rounded-xl bg-black/20 flex items-center justify-center shrink-0">
-                        <Icon size={20} className="fill-white/80" />
+                      <div
+                        className={`w-12 h-12 rounded-[16px] ${opt.badgeBg} flex items-center justify-center shrink-0 text-white font-extrabold text-xl shadow-lg`}
+                        style={{ boxShadow: `0 6px 18px ${opt.accent}55` }}
+                      >
+                        {opt.letter}
                       </div>
-                      <span className="truncate">{opt.label}</span>
+                      <span className="text-lg sm:text-xl font-semibold tracking-tight leading-snug text-white/95 line-clamp-2">
+                        {opt.label}
+                      </span>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
+            );
+          })()}
 
-              {/* Presentor Action: Reveal */}
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={handleRevealResults}
-                  className="h-14 px-10 bg-white text-black font-black rounded-2xl hover:bg-neutral-200 transition shadow-xl active:scale-95 flex items-center gap-2 cursor-pointer text-base"
-                >
-                  <span>Reveal</span>
-                  <ChevronRight size={20} />
-                </button>
-              </div>
-            </div>
-          )}
+          {/* State: Results ("Results" + Question #, Animated Swapping Top Leaderboard Above, 2x2 A/B/C/D Answer Grid Below) */}
+          {game.status === 'results' && currentQuestion && (() => {
+            const syncedNowMs = liveTickNow + serverOffsetRef.current;
+            const rDuration = Number(gameState.resultsDuration || 6);
+            const rElapsed = game.resultsStartedAt
+              ? Math.max(0, (syncedNowMs - new Date(game.resultsStartedAt).getTime()) / 1000)
+              : 0;
+            const rRemainingExact = Math.max(0, rDuration - rElapsed);
+            const rSecondsLeft = Math.ceil(rRemainingExact);
+            const rPct = Math.max(0, Math.min(100, (rRemainingExact / rDuration) * 100));
 
-          {/* State: Results (Distribution Matrix Bar Chart & Leaderboard) */}
-          {game.status === 'results' && currentQuestion && (
-            <div className="flex-1 flex flex-col justify-between py-4 space-y-6">
-              <div className="text-center space-y-2">
-                <ShinyText text="RESULTS" speed={3} className="text-xs uppercase font-mono font-bold tracking-widest text-emerald-400" />
-                <h2 className="text-2xl sm:text-3xl font-black text-white">{currentQuestion.text}</h2>
-              </div>
+            const totalQuestions = gameState.quiz?.totalQuestions || 1;
+            const currentQNum = (game.currentIndex || 0) + 1;
+            const isLastQuestion = currentQNum >= totalQuestions;
 
-              {/* Distribution Matrix Bar Chart & Top 5 Leaderboard */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 flex-1 items-center">
-                {/* Left: 4 Option Answer Bar Chart */}
-                <div className="bg-white/[0.03] backdrop-blur-2xl p-7 rounded-3xl border border-white/10 space-y-4 shadow-2xl">
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-neutral-400 pb-2 border-b border-white/10">
-                    Answer Distribution
-                  </h3>
+            // Compute initial slot index by prevRank so rows smoothly slide & swap to new rank
+            const topRows = (topLeaderboard || []).slice(0, 5);
+            const prevSortedIds = [...topRows]
+              .sort((a, b) => (a.prevRank ?? a.rank ?? 99) - (b.prevRank ?? b.rank ?? 99))
+              .map((item) => String(item._id));
 
-                  <div className="space-y-4">
-                    {[
-                      { label: currentQuestion.options[0], count: optionCounts[0], color: '#FF453A', icon: Triangle },
-                      { label: currentQuestion.options[1], count: optionCounts[1], color: '#0A84FF', icon: Diamond },
-                      { label: currentQuestion.options[2], count: optionCounts[2], color: '#FFD60A', icon: Circle, textColor: 'text-black' },
-                      { label: currentQuestion.options[3], count: optionCounts[3], color: '#30D158', icon: Square }
-                    ].map((opt, idx) => {
-                      const isCorrect = idx === currentQuestion.correctIndex;
-                      const maxCount = Math.max(...optionCounts, 1);
-                      const pct = Math.round((opt.count / maxCount) * 100);
+            const ROW_HEIGHT = 54;
+            const ROW_GAP = 10;
+            const ROW_STRIDE = ROW_HEIGHT + ROW_GAP;
 
-                      return (
-                        <div key={idx} className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs font-semibold">
-                            <span className="flex items-center gap-2">
-                              {isCorrect && <CheckCircle2 size={16} className="text-emerald-400" />}
-                              <span className={isCorrect ? 'text-emerald-300 font-bold' : 'text-neutral-300'}>{opt.label}</span>
-                            </span>
-                            <span className="font-mono text-white font-bold">{opt.count} votes</span>
-                          </div>
-                          <div className="h-7 w-full bg-white/[0.05] rounded-xl overflow-hidden flex border border-white/5">
+            const resultOptions = [
+              { letter: 'A', label: currentQuestion.options[0], count: optionCounts[0] || 0, accent: '#FF453A', tint: 'from-[#FF453A]/20 to-[#FF453A]/5', border: 'border-[#FF453A]/35', badgeBg: 'bg-[#FF453A]' },
+              { letter: 'B', label: currentQuestion.options[1], count: optionCounts[1] || 0, accent: '#0A84FF', tint: 'from-[#0A84FF]/20 to-[#0A84FF]/5', border: 'border-[#0A84FF]/35', badgeBg: 'bg-[#0A84FF]' },
+              { letter: 'C', label: currentQuestion.options[2], count: optionCounts[2] || 0, accent: '#FF9F0A', tint: 'from-[#FF9F0A]/20 to-[#FF9F0A]/5', border: 'border-[#FF9F0A]/35', badgeBg: 'bg-[#FF9F0A]' },
+              { letter: 'D', label: currentQuestion.options[3], count: optionCounts[3] || 0, accent: '#30D158', tint: 'from-[#30D158]/20 to-[#30D158]/5', border: 'border-[#30D158]/35', badgeBg: 'bg-[#30D158]' }
+            ];
+
+            return (
+              <div className="flex-1 flex flex-col justify-between gap-4 min-h-0">
+                {/* Top: "Results" + Question Number + Auto-Advance Timer (No Header Line, No Question Text) */}
+                <div className="flex flex-col items-center justify-center text-center pt-1 shrink-0">
+                  <div className="inline-flex flex-col items-center min-w-[290px] sm:min-w-[350px] px-8 py-3 rounded-[28px] bg-white/[0.07] backdrop-blur-3xl border border-white/[0.15] shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_20px_50px_rgba(0,0,0,0.5)]">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-lg sm:text-xl font-bold tracking-tight text-white">Results</span>
+                      <span className="w-1 h-1 rounded-full bg-white/30" />
+                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-white/60">
+                        Question {currentQNum} of {totalQuestions}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline gap-2 mt-0.5">
+                      <span className="text-xs font-medium text-white/70">
+                        {isLastQuestion ? 'Final results in' : 'Next question in'}
+                      </span>
+                      <span className="text-xl sm:text-2xl font-bold tabular-nums text-[#30D158]">
+                        {rSecondsLeft}s
+                      </span>
+                    </div>
+
+                    <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-2">
+                      <div
+                        className="h-full rounded-full bg-[#30D158] transition-all duration-100 ease-linear"
+                        style={{ width: `${rPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Middle / Above Options: Animated Swapping Leaderboard */}
+                <div className="flex-1 bg-white/[0.06] backdrop-blur-3xl rounded-[28px] border border-white/[0.14] p-5 sm:p-6 flex flex-col shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_20px_50px_rgba(0,0,0,0.45)] min-h-0 overflow-hidden">
+                  <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-3 shrink-0">
+                    <h3 className="text-sm font-semibold tracking-tight text-white/90">
+                      Top Leaderboard
+                    </h3>
+                    <Award size={18} className="text-[#FF9F0A]" />
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto min-h-0">
+                    {topRows.length > 0 ? (
+                      <div
+                        className="relative w-full"
+                        style={{ height: `${Math.max(ROW_HEIGHT, topRows.length * ROW_STRIDE - ROW_GAP)}px` }}
+                      >
+                        {topRows.map((lb, newSlot) => {
+                          const prevSlot = Math.max(0, prevSortedIds.indexOf(String(lb._id)));
+                          const displaySlot = leaderboardSettled ? newSlot : prevSlot;
+                          const displayRank = leaderboardSettled ? (lb.rank || newSlot + 1) : (lb.prevRank || prevSlot + 1);
+                          const displayScore = leaderboardSettled ? lb.score : (lb.prevScore ?? lb.score);
+                          const delta = lb.rankDelta || 0;
+                          const movedUp = leaderboardSettled && delta > 0;
+                          const movedDown = leaderboardSettled && delta < 0;
+
+                          return (
                             <div
-                              style={{ width: `${Math.max(pct, 6)}%`, backgroundColor: opt.color }}
-                              className="h-full rounded-xl transition-all duration-700 flex items-center px-3 text-xs font-black font-mono shadow-md"
+                              key={lb._id}
+                              style={{
+                                height: `${ROW_HEIGHT}px`,
+                                transform: `translateY(${displaySlot * ROW_STRIDE}px)`,
+                                transition: 'transform 650ms cubic-bezier(0.22, 1, 0.36, 1), background-color 450ms ease, border-color 450ms ease'
+                              }}
+                              className={`absolute inset-x-0 top-0 flex items-center justify-between px-4 rounded-2xl border ${
+                                movedUp
+                                  ? 'bg-[#30D158]/18 border-[#30D158]/50 shadow-[0_8px_28px_rgba(48,209,88,0.18)] z-20'
+                                  : displaySlot === 0
+                                  ? 'bg-[#FFD60A]/12 border-[#FFD60A]/35 z-10'
+                                  : 'bg-white/[0.04] border-white/[0.08] z-1'
+                              }`}
                             >
-                              {opt.count}
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs tabular-nums shrink-0 transition-colors ${
+                                    displayRank === 1
+                                      ? 'bg-[#FFD60A] text-black shadow-md shadow-[#FFD60A]/30'
+                                      : displayRank === 2
+                                      ? 'bg-slate-200 text-black'
+                                      : displayRank === 3
+                                      ? 'bg-[#FF9F0A] text-black'
+                                      : 'bg-white/[0.1] text-white/85'
+                                  }`}
+                                >
+                                  {displayRank}
+                                </span>
+
+                                <CharacterAvatar
+                                  config={lb.avatarConfig}
+                                  mode="bust"
+                                  size={34}
+                                  characterRegistry={characterRegistry}
+                                />
+
+                                <span className="font-semibold text-sm sm:text-base text-white truncate">
+                                  {lb.nickname}
+                                </span>
+
+                                {movedUp && (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#30D158]/25 text-[#30D158] border border-[#30D158]/40 shrink-0">
+                                    <TrendingUp size={12} /> +{delta}
+                                  </span>
+                                )}
+                                {movedDown && (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FF453A]/20 text-[#FF453A] border border-[#FF453A]/35 shrink-0">
+                                    <TrendingDown size={12} /> {delta}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-3 shrink-0 ml-2">
+                                {leaderboardSettled && (lb.roundPoints || 0) > 0 && (
+                                  <span className="text-xs font-semibold tabular-nums text-emerald-300/90">
+                                    +{lb.roundPoints}
+                                  </span>
+                                )}
+                                <span className="font-bold text-sm sm:text-base tabular-nums text-white">
+                                  {displayScore} pts
+                                </span>
+                              </div>
                             </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="h-full flex items-center justify-center text-sm text-white/40 py-6">
+                        No players ranked yet
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bottom 2x2 Options Grid (Same A, B Top Row; C, D Bottom Row Format as Question Screen) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-2 shrink-0">
+                  {resultOptions.map((opt, idx) => {
+                    const isCorrect = idx === currentQuestion.correctIndex;
+                    return (
+                      <div
+                        key={idx}
+                        className={`p-5 sm:p-6 rounded-[26px] backdrop-blur-3xl border flex items-center justify-between gap-4 transition-all ${
+                          isCorrect
+                            ? 'bg-gradient-to-br from-[#30D158]/30 to-[#30D158]/10 border-[#30D158] ring-2 ring-[#30D158]/60 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_16px_40px_rgba(48,209,88,0.25)]'
+                            : `bg-gradient-to-br ${opt.tint} ${opt.border} opacity-40`
+                        }`}
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div
+                            className={`w-12 h-12 rounded-[16px] flex items-center justify-center shrink-0 text-white font-extrabold text-xl shadow-lg ${
+                              isCorrect ? 'bg-[#30D158]' : opt.badgeBg
+                            }`}
+                          >
+                            {opt.letter}
                           </div>
+                          <span className="text-lg sm:text-xl font-semibold tracking-tight leading-snug text-white line-clamp-2">
+                            {opt.label}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {isCorrect && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#30D158] text-black text-xs font-bold shadow-md">
+                              <Check size={13} className="stroke-[3]" />
+                              Correct
+                            </span>
+                          )}
+                          <span className="text-xs font-semibold tabular-nums px-2.5 py-1 rounded-full bg-black/30 text-white/85">
+                            {opt.count}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* State: Final Results (No Header, No "Championship Podium"/"Quiz Completed", 1st/2nd/3rd+ Placements & Exit) */}
+          {game.status === 'ended' && (() => {
+            const rankings = (gameState.fullLeaderboard && gameState.fullLeaderboard.length > 0)
+              ? gameState.fullLeaderboard
+              : (topLeaderboard || []);
+            const first = rankings[0];
+            const second = rankings[1];
+            const third = rankings[2];
+            const rest = rankings.slice(3);
+
+            const formatOrdinal = (n) => {
+              const s = ['th', 'st', 'nd', 'rd'];
+              const v = n % 100;
+              return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+            };
+
+            return (
+              <div className="flex-1 flex flex-col justify-between gap-4 py-2 min-h-0">
+                {/* Clean Centered Title Only (No Header Bar, No Championship/Completed Labels) */}
+                <div className="text-center pt-1 shrink-0">
+                  <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                    Final Results
+                  </h1>
+                </div>
+
+                {/* Top 3 Visual Podium */}
+                <div className="flex items-end justify-center gap-4 sm:gap-6 max-w-3xl mx-auto w-full shrink-0 pt-2">
+                  {/* 2nd Place */}
+                  {second && (
+                    <div className="flex-1 flex flex-col items-center gap-1.5 max-w-[200px]">
+                      <CharacterAvatar
+                        config={second.avatarConfig}
+                        mode="bust"
+                        size={56}
+                        characterRegistry={characterRegistry}
+                      />
+                      <div className="font-semibold text-sm truncate max-w-[140px] text-white">{second.nickname}</div>
+                      <div className="text-xs font-semibold tabular-nums text-white/65">{second.score} pts</div>
+                      <div className="w-full h-24 bg-gradient-to-t from-slate-600/80 to-slate-400/90 rounded-t-[24px] flex items-center justify-center font-bold text-xl text-black shadow-xl border-t border-slate-200/70">
+                        2nd
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 1st Place */}
+                  {first && (
+                    <div className="flex-1 flex flex-col items-center gap-1.5 max-w-[220px]">
+                      <Crown size={26} className="text-[#FFD60A] drop-shadow-[0_0_12px_rgba(255,214,10,0.6)]" />
+                      <CharacterAvatar
+                        config={first.avatarConfig}
+                        mode="bust"
+                        size={72}
+                        characterRegistry={characterRegistry}
+                      />
+                      <div className="font-bold text-base truncate max-w-[160px] text-[#FFD60A]">
+                        {first.nickname}
+                      </div>
+                      <div className="text-xs font-bold tabular-nums text-[#30D158]">{first.score} pts</div>
+                      <div className="w-full h-32 bg-gradient-to-t from-amber-500 to-[#FFD60A] rounded-t-[24px] flex items-center justify-center font-extrabold text-3xl text-black shadow-2xl shadow-amber-500/25 border-t border-yellow-200">
+                        1st
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3rd Place */}
+                  {third && (
+                    <div className="flex-1 flex flex-col items-center gap-1.5 max-w-[200px]">
+                      <CharacterAvatar
+                        config={third.avatarConfig}
+                        mode="bust"
+                        size={50}
+                        characterRegistry={characterRegistry}
+                      />
+                      <div className="font-semibold text-sm truncate max-w-[140px] text-white">{third.nickname}</div>
+                      <div className="text-xs font-semibold tabular-nums text-white/65">{third.score} pts</div>
+                      <div className="w-full h-20 bg-gradient-to-t from-amber-900/90 to-[#FF9F0A]/80 rounded-t-[24px] flex items-center justify-center font-bold text-lg text-black shadow-xl border-t border-amber-400/50">
+                        3rd
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Remaining Placements (4th, 5th, 6th, etc.) */}
+                {rest.length > 0 && (
+                  <div className="flex-1 max-w-3xl w-full mx-auto bg-white/[0.05] backdrop-blur-2xl border border-white/12 rounded-[24px] p-3.5 overflow-y-auto space-y-2 min-h-0">
+                    {rest.map((p, idx) => {
+                      const place = idx + 4;
+                      return (
+                        <div
+                          key={p._id}
+                          className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/[0.08]"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="w-10 text-xs font-bold tabular-nums text-white/60 shrink-0">
+                              {formatOrdinal(place)}
+                            </span>
+                            <CharacterAvatar
+                              config={p.avatarConfig}
+                              mode="bust"
+                              size={30}
+                              characterRegistry={characterRegistry}
+                            />
+                            <span className="font-semibold text-sm text-white truncate">{p.nickname}</span>
+                          </div>
+                          <span className="text-xs font-bold tabular-nums text-white/80 shrink-0 ml-2">
+                            {p.score} pts
+                          </span>
                         </div>
                       );
                     })}
                   </div>
-                </div>
+                )}
 
-                {/* Right: Top 5 Live Leaderboard */}
-                <div className="bg-white/[0.03] backdrop-blur-2xl p-7 rounded-3xl border border-white/10 space-y-4 shadow-2xl">
-                  <h3 className="text-xs font-mono uppercase tracking-wider text-neutral-400 pb-2 border-b border-white/10 flex items-center justify-between">
-                    <span>Leaderboard</span>
-                    <Award size={18} className="text-amber-400" />
-                  </h3>
-
-                  <div className="space-y-3">
-                    {topLeaderboard && topLeaderboard.map((lb, idx) => (
-                      <div
-                        key={lb._id}
-                        className="flex items-center justify-between p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 hover:border-white/20 transition"
-                      >
-                        <div className="flex items-center gap-3">
-                          <span className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono font-black text-xs ${
-                            idx === 0 ? 'bg-amber-400 text-black shadow-md shadow-amber-400/30' : idx === 1 ? 'bg-slate-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-white/[0.08] text-white'
-                          }`}>
-                            #{idx + 1}
-                          </span>
-                          <CharacterAvatar
-                            config={lb.avatarConfig}
-                            mode="bust"
-                            size={32}
-                            characterRegistry={characterRegistry}
-                          />
-                          <span className="font-bold text-sm text-white">{lb.nickname}</span>
-                        </div>
-                        <span className="font-mono font-black text-emerald-400">{lb.score} pts</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Host Action: Next Question or Finale */}
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={handleNextQuestion}
-                  className="h-14 px-10 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-black font-black rounded-2xl shadow-xl shadow-emerald-500/25 active:scale-95 flex items-center gap-2 cursor-pointer text-base"
-                >
-                  <span>Next Question</span>
-                  <ChevronRight size={20} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* State: Podium Victory Screen (Ladder Climbing + Danmaku Comments) */}
-          {game.status === 'ended' && (
-            <div className="flex-1 flex flex-col justify-between py-6 text-center space-y-6 relative overflow-hidden">
-              {/* Danmaku Floating Comment Canvas */}
-              <div className="absolute inset-x-0 top-10 h-32 pointer-events-none z-30 overflow-hidden">
-                {danmakuComments && danmakuComments.map((c, idx) => (
-                  <div
-                    key={c._id || idx}
-                    style={{
-                      top: `${(idx % 4) * 25}%`,
-                      animationDuration: `${12 + (idx % 3) * 3}s`
+                {/* Bottom Exit Button */}
+                <div className="flex justify-center pt-1 pb-2 shrink-0">
+                  <StarBorder
+                    as="button"
+                    type="button"
+                    onClick={() => {
+                      setActiveGameId(null);
+                      setGameState(null);
+                      setSelectedStudentId(null);
                     }}
-                    className="absolute whitespace-nowrap px-4 py-1.5 bg-black/80 backdrop-blur-md border border-white/20 text-white font-mono text-sm rounded-full shadow-2xl animate-danmaku"
+                    color="#10B981"
+                    speed="3.5s"
+                    className="cursor-pointer active:scale-95 transition-transform shadow-2xl"
+                    innerClassName="h-12 px-10 bg-[#141416]/90 hover:bg-[#1C1C1E] text-white font-bold text-sm flex items-center gap-2 border border-white/15"
                   >
-                    <span className="text-emerald-400 font-bold mr-2">{c.author}:</span>
-                    <span>{c.text}</span>
-                  </div>
-                ))}
+                    <ArrowLeft size={16} />
+                    <span>Exit</span>
+                  </StarBorder>
+                </div>
               </div>
-
-              <div className="space-y-2 z-10">
-                <ShinyText text="CHAMPIONSHIP PODIUM" speed={2.5} className="text-xs uppercase font-mono font-bold tracking-widest text-amber-400" />
-                <h1 className="text-4xl sm:text-5xl font-black text-white">Quiz Completed!</h1>
-              </div>
-
-              {/* 3D Ladder Climbing Rungs / Podium */}
-              <div className="flex items-end justify-center gap-6 max-w-3xl mx-auto w-full my-auto z-10">
-                {/* 2nd Place */}
-                {topLeaderboard && topLeaderboard[1] && (
-                  <div className="flex-1 flex flex-col items-center gap-2 animate-bounce" style={{ animationDuration: '2.5s' }}>
-                    <CharacterAvatar
-                      config={topLeaderboard[1].avatarConfig}
-                      mode="bust"
-                      size={60}
-                      characterRegistry={characterRegistry}
-                    />
-                    <div className="font-bold text-sm truncate max-w-[120px] text-white">{topLeaderboard[1].nickname}</div>
-                    <div className="text-xs font-mono text-neutral-400 font-bold">{topLeaderboard[1].score} pts</div>
-                    <div className="w-full h-32 bg-gradient-to-t from-slate-700 to-slate-500 rounded-t-3xl flex items-center justify-center font-black text-3xl text-white shadow-xl shadow-slate-900/50 border-t border-slate-400">
-                      2
-                    </div>
-                  </div>
-                )}
-
-                {/* 1st Place Champion */}
-                {topLeaderboard && topLeaderboard[0] && (
-                  <div className="flex-1 flex flex-col items-center gap-2 -mt-10 animate-bounce" style={{ animationDuration: '1.8s' }}>
-                    <Sparkles size={32} className="text-amber-400 animate-spin" />
-                    <CharacterAvatar
-                      config={topLeaderboard[0].avatarConfig}
-                      mode="bust"
-                      size={76}
-                      characterRegistry={characterRegistry}
-                    />
-                    <div className="font-black text-base truncate max-w-[140px] text-amber-300">
-                      {topLeaderboard[0].nickname}
-                    </div>
-                    <div className="text-xs font-mono text-emerald-400 font-black">{topLeaderboard[0].score} pts</div>
-                    <div className="w-full h-44 bg-gradient-to-t from-amber-500 to-yellow-400 rounded-t-3xl flex items-center justify-center font-black text-5xl text-black shadow-2xl shadow-amber-500/30 border-t border-yellow-200">
-                      1
-                    </div>
-                  </div>
-                )}
-
-                {/* 3rd Place */}
-                {topLeaderboard && topLeaderboard[2] && (
-                  <div className="flex-1 flex flex-col items-center gap-2 animate-bounce" style={{ animationDuration: '3s' }}>
-                    <CharacterAvatar
-                      config={topLeaderboard[2].avatarConfig}
-                      mode="bust"
-                      size={52}
-                      characterRegistry={characterRegistry}
-                    />
-                    <div className="font-bold text-sm truncate max-w-[120px] text-white">{topLeaderboard[2].nickname}</div>
-                    <div className="text-xs font-mono text-neutral-400 font-bold">{topLeaderboard[2].score} pts</div>
-                    <div className="w-full h-24 bg-gradient-to-t from-amber-900 to-amber-700 rounded-t-3xl flex items-center justify-center font-black text-2xl text-amber-200 shadow-xl shadow-amber-950/50 border-t border-amber-600">
-                      3
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-center z-10">
-                <button
-                  type="button"
-                  onClick={() => setActiveGameId(null)}
-                  className="h-14 px-10 bg-white/[0.08] hover:bg-white/15 border border-white/15 text-white font-bold rounded-2xl transition active:scale-95 cursor-pointer flex items-center gap-2 text-base"
-                >
-                  Dashboard
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </main>
       </div>
     );

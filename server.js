@@ -77,15 +77,13 @@ app.post(['/api/auth/login', '/auth/login'], async (req, res) => {
   try {
     await connectDB();
     const { username, password } = req.body;
-    const identifier = (username || req.body.email || '').toLowerCase().trim();
+    const identifier = (username || '').toLowerCase().trim();
 
     if (!identifier || !password) {
       return res.status(400).json({ error: 'Username and password are required' });
     }
 
-    const user = await User.findOne({
-      $or: [{ username: identifier }, { email: identifier }]
-    });
+    const user = await User.findOne({ username: identifier });
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid credentials' });

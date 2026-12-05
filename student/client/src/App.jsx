@@ -22,6 +22,7 @@ import {
   Crown,
   Medal,
   Award,
+  ArrowLeft,
   ArrowRight,
   Layers,
   AlertTriangle,
@@ -47,55 +48,43 @@ const hasValidGoogleClientId = Boolean(
   !GOOGLE_CLIENT_ID.includes('dummy')
 );
 
-// Geometric shapes for anti-cheat pad
+// A / B / C / D iOS options for anti-cheat pad & results stats
 const PAD_OPTIONS = [
   {
     index: 0,
-    name: 'Triangle',
+    letter: 'A',
+    name: 'Option A',
     color: 'bg-[#FF453A]',
-    border: 'border-[#FF453A]',
-    shadow: 'shadow-[#FF453A]/40',
-    icon: (
-      <svg viewBox="0 0 40 40" className="w-12 h-12 fill-white drop-shadow">
-        <polygon points="20,4 38,36 2,36" />
-      </svg>
-    )
+    hex: '#FF453A',
+    border: 'border-[#FF453A]/50',
+    shadow: 'shadow-[#FF453A]/35'
   },
   {
     index: 1,
-    name: 'Diamond',
+    letter: 'B',
+    name: 'Option B',
     color: 'bg-[#0A84FF]',
-    border: 'border-[#0A84FF]',
-    shadow: 'shadow-[#0A84FF]/40',
-    icon: (
-      <svg viewBox="0 0 40 40" className="w-12 h-12 fill-white drop-shadow">
-        <polygon points="20,2 38,20 20,38 2,20" />
-      </svg>
-    )
+    hex: '#0A84FF',
+    border: 'border-[#0A84FF]/50',
+    shadow: 'shadow-[#0A84FF]/35'
   },
   {
     index: 2,
-    name: 'Circle',
-    color: 'bg-[#FFD60A]',
-    border: 'border-[#FFD60A]',
-    shadow: 'shadow-[#FFD60A]/40',
-    icon: (
-      <svg viewBox="0 0 40 40" className="w-12 h-12 fill-black drop-shadow">
-        <circle cx="20" cy="20" r="17" />
-      </svg>
-    )
+    letter: 'C',
+    name: 'Option C',
+    color: 'bg-[#FF9F0A]',
+    hex: '#FF9F0A',
+    border: 'border-[#FF9F0A]/50',
+    shadow: 'shadow-[#FF9F0A]/35'
   },
   {
     index: 3,
-    name: 'Square',
+    letter: 'D',
+    name: 'Option D',
     color: 'bg-[#30D158]',
-    border: 'border-[#30D158]',
-    shadow: 'shadow-[#30D158]/40',
-    icon: (
-      <svg viewBox="0 0 40 40" className="w-12 h-12 fill-white drop-shadow">
-        <rect x="4" y="4" width="32" height="32" rx="4" />
-      </svg>
-    )
+    hex: '#30D158',
+    border: 'border-[#30D158]/50',
+    shadow: 'shadow-[#30D158]/35'
   }
 ];
 
@@ -726,8 +715,20 @@ export default function App() {
   };
 
   // -------------------------------------------------------------
-  // GAME STATE POLLING (1000ms)
+  // REAL-TIME SSE GAME SYNC + CLOCK-OFFSET 100MS TIMER
   // -------------------------------------------------------------
+  const serverOffsetRef = useRef(0);
+  const [liveTickNow, setLiveTickNow] = useState(() => Date.now());
+  const sseGameId = session?.gameId || gameState?.gameId || null;
+
+  useEffect(() => {
+    if (!session) return;
+    const tick = setInterval(() => {
+      setLiveTickNow(Date.now());
+    }, 100);
+    return () => clearInterval(tick);
+  }, [session]);
+
   useEffect(() => {
     if (!session || !session.sessionToken) return;
 
@@ -755,6 +756,9 @@ export default function App() {
 
         if (res.ok) {
           const data = await res.json();
+          if (data.serverNow) {
+            serverOffsetRef.current = data.serverNow - Date.now();
+          }
           if (isMounted) {
             setGameState(data);
             if (data.hasAnswered && data.answerChoice !== null && data.answerChoice !== undefined) {
@@ -766,12 +770,34 @@ export default function App() {
     };
 
     pollState();
-    const interval = setInterval(pollState, 1000);
+    const interval = setInterval(pollState, 1500);
+
+    let es = null;
+    if (sseGameId) {
+      try {
+        es = new EventSource(`/api/games/${sseGameId}/events`);
+        es.onmessage = (event) => {
+          if (!isMounted) return;
+          try {
+            const payload = JSON.parse(event.data);
+            if (payload.serverNow) {
+              serverOffsetRef.current = payload.serverNow - Date.now();
+            }
+            setLiveTickNow(Date.now());
+            pollState();
+          } catch (err) {
+            pollState();
+          }
+        };
+      } catch (err) {}
+    }
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      if (es) es.close();
     };
-  }, [session]);
+  }, [session, sseGameId]);
 
   // Reset answer choice on question change
   const prevQuestionIndex = useRef(null);
@@ -1449,7 +1475,11 @@ export default function App() {
   // ---------------------------------------------------------------------------
   if (gameState && (gameState.status === 'lobby' || gameState.status === 'countdown')) {
     const isCountdown = gameState.status === 'countdown';
-    const countdownRemaining = gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : (gameState.countdownDuration || 5);
+    const syncedNowMs = liveTickNow + serverOffsetRef.current;
+    const cDuration = Number(gameState.countdownDuration || 5);
+    const countdownRemaining = isCountdown && gameState.countdownStartedAt
+      ? Math.max(0, Math.ceil(cDuration - (syncedNowMs - new Date(gameState.countdownStartedAt).getTime()) / 1000))
+      : (gameState.countdownRemaining !== undefined ? gameState.countdownRemaining : cDuration);
     const myConfig = session?.avatarConfig || avatarConfig;
     const currentCharId = myConfig?.presetOutfit || 'naruto';
     const currentCharData = characterRegistry[currentCharId] || characterList.find(c => c.characterId === currentCharId) || {
@@ -1589,13 +1619,51 @@ export default function App() {
   }
 
   // ---------------------------------------------------------------------------
-  // SCREEN 4: ANTI-CHEAT QUIZ CONTROLLER PAD
+  // SCREEN 4: ANTI-CHEAT QUIZ CONTROLLER PAD (iOS A / B / C / D + SYNCED TIMER)
   // ---------------------------------------------------------------------------
   if (gameState && gameState.status === 'question') {
     const hasAnswered = selectedChoice !== null;
-    const timeRemaining = gameState.timeRemaining !== undefined ? gameState.timeRemaining : 0;
-    const timeLimit = gameState.timeLimit || 20;
-    const percentTime = Math.max(0, Math.min(100, (timeRemaining / timeLimit) * 100));
+    const syncedNowMs = liveTickNow + serverOffsetRef.current;
+    const timeLimit = Number(gameState.timeLimit || 20);
+    const qElapsed = gameState.questionStartedAt
+      ? Math.max(0, (syncedNowMs - new Date(gameState.questionStartedAt).getTime()) / 1000)
+      : Math.max(0, timeLimit - (gameState.timeRemaining ?? 0));
+    const timeRemainingExact = Math.max(0, timeLimit - qElapsed);
+    const timeRemaining = Math.ceil(timeRemainingExact);
+    const percentTime = Math.max(0, Math.min(100, (timeRemainingExact / timeLimit) * 100));
+
+    const padOptions = [
+      {
+        index: 0,
+        letter: 'A',
+        gradient: 'from-[#FF453A]/90 to-[#D70015]/90',
+        border: 'border-[#FF6961]/55',
+        shadow: 'shadow-[#FF453A]/30'
+      },
+      {
+        index: 1,
+        letter: 'B',
+        gradient: 'from-[#0A84FF]/90 to-[#0040DD]/90',
+        border: 'border-[#64D2FF]/50',
+        shadow: 'shadow-[#0A84FF]/30'
+      },
+      {
+        index: 2,
+        letter: 'C',
+        gradient: 'from-[#FF9F0A]/90 to-[#C93400]/90',
+        border: 'border-[#FFD60A]/50',
+        shadow: 'shadow-[#FF9F0A]/30'
+      },
+      {
+        index: 3,
+        letter: 'D',
+        gradient: 'from-[#30D158]/90 to-[#148836]/90',
+        border: 'border-[#63E686]/50',
+        shadow: 'shadow-[#30D158]/30'
+      }
+    ];
+
+    const selectedOpt = padOptions.find(o => o.index === selectedChoice);
 
     return (
       <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
@@ -1611,99 +1679,51 @@ export default function App() {
         {/* Ambient Spotlight */}
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-indigo-500/10 rounded-full blur-[140px] pointer-events-none z-1" />
 
-        <header className="relative z-10 w-full space-y-2">
-          <div className="flex items-center justify-between text-xs text-neutral-400 font-mono font-bold uppercase tracking-wider">
+        {/* iOS Top Timer HUD */}
+        <div className="relative z-10 w-full bg-white/[0.06] backdrop-blur-2xl border border-white/[0.14] rounded-[24px] p-4 space-y-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+          <div className="flex items-center justify-between text-xs font-semibold text-white/70">
             <span>Question {gameState.currentIndex + 1} of {gameState.totalQuestions}</span>
-            <span className="flex items-center gap-1.5 font-mono text-sm text-amber-300 font-black">
-              <Timer size={15} className="text-amber-400" />
+            <span className={`flex items-center gap-1.5 text-sm font-bold tabular-nums ${
+              timeRemaining <= 4 ? 'text-[#FF453A]' : timeRemaining <= 8 ? 'text-[#FF9F0A]' : 'text-white'
+            }`}>
+              <Timer size={15} />
               <span>{timeRemaining}s</span>
             </span>
           </div>
 
-          <div className="w-full h-2.5 bg-white/[0.06] rounded-full overflow-hidden p-0.5 border border-white/10">
+          <div className="w-full h-2 bg-white/10 rounded-full overflow-hidden">
             <div
-              className={`h-full transition-all duration-300 rounded-full shadow-lg ${
-                percentTime > 50
-                  ? 'bg-gradient-to-r from-emerald-400 to-teal-400 shadow-emerald-500/40'
-                  : percentTime > 25
-                  ? 'bg-gradient-to-r from-amber-400 to-yellow-500 shadow-amber-500/40'
-                  : 'bg-gradient-to-r from-rose-500 to-red-600 shadow-red-500/40'
+              className={`h-full transition-all duration-100 ease-linear rounded-full ${
+                timeRemaining <= 4
+                  ? 'bg-[#FF453A]'
+                  : timeRemaining <= 8
+                  ? 'bg-[#FF9F0A]'
+                  : 'bg-[#30D158]'
               }`}
               style={{ width: `${percentTime}%` }}
             />
           </div>
-        </header>
+        </div>
 
         <div className="relative z-10 my-auto text-center py-2">
           {hasAnswered ? (
-            <div className="inline-flex flex-col items-center gap-2 p-5 rounded-3xl bg-white/[0.04] backdrop-blur-2xl border border-white/15 shadow-2xl">
-              <CheckCircle2 size={36} className="text-emerald-400" />
-              <h3 className="text-lg font-black text-white">Answer Locked</h3>
-              <p className="text-xs text-neutral-400 font-medium">Look at projector</p>
+            <div className="inline-flex flex-col items-center gap-1.5 px-6 py-4 rounded-[24px] bg-white/[0.06] backdrop-blur-2xl border border-white/15 shadow-2xl">
+              <CheckCircle2 size={32} className="text-[#30D158]" />
+              <h3 className="text-base font-bold text-white">
+                Option {selectedOpt?.letter || ''} Locked
+              </h3>
+              <p className="text-xs text-white/55 font-medium">Results appear automatically</p>
             </div>
           ) : (
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-xs font-mono font-bold tracking-widest text-neutral-400 uppercase">
-              <span>Select Shape on Projector</span>
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/[0.06] backdrop-blur-xl border border-white/10 text-xs font-semibold tracking-wide text-white/65">
+              <span>Tap A, B, C, or D on Projector</span>
             </div>
           )}
         </div>
 
-        {/* 2x2 Shapes Pad */}
-        <div className="relative z-10 grid grid-cols-2 gap-4 w-full h-[58vh] min-h-[300px]">
-          {[
-            {
-              index: 0,
-              name: 'Triangle',
-              gradient: 'from-rose-500/95 to-red-600/95',
-              border: 'border-rose-400/50',
-              shadow: 'shadow-rose-950/50',
-              textColor: 'text-white',
-              icon: (
-                <svg viewBox="0 0 40 40" className="w-14 h-14 fill-white drop-shadow-md">
-                  <polygon points="20,4 38,36 2,36" />
-                </svg>
-              )
-            },
-            {
-              index: 1,
-              name: 'Diamond',
-              gradient: 'from-blue-500/95 to-indigo-600/95',
-              border: 'border-blue-400/50',
-              shadow: 'shadow-blue-950/50',
-              textColor: 'text-white',
-              icon: (
-                <svg viewBox="0 0 40 40" className="w-14 h-14 fill-white drop-shadow-md">
-                  <polygon points="20,2 38,20 20,38 2,20" />
-                </svg>
-              )
-            },
-            {
-              index: 2,
-              name: 'Circle',
-              gradient: 'from-amber-400/95 to-yellow-500/95',
-              border: 'border-amber-300/60',
-              shadow: 'shadow-yellow-950/50',
-              textColor: 'text-black',
-              icon: (
-                <svg viewBox="0 0 40 40" className="w-14 h-14 fill-black drop-shadow-md">
-                  <circle cx="20" cy="20" r="17" />
-                </svg>
-              )
-            },
-            {
-              index: 3,
-              name: 'Square',
-              gradient: 'from-emerald-500/95 to-teal-600/95',
-              border: 'border-emerald-400/50',
-              shadow: 'shadow-emerald-950/50',
-              textColor: 'text-white',
-              icon: (
-                <svg viewBox="0 0 40 40" className="w-14 h-14 fill-white drop-shadow-md">
-                  <rect x="4" y="4" width="32" height="32" rx="4" />
-                </svg>
-              )
-            }
-          ].map(opt => {
+        {/* 2x2 iOS A / B / C / D Controller Pad */}
+        <div className="relative z-10 grid grid-cols-2 gap-4 w-full h-[56vh] min-h-[290px]">
+          {padOptions.map(opt => {
             const isSelected = selectedChoice === opt.index;
             const isDimmed = hasAnswered && !isSelected;
 
@@ -1713,23 +1733,20 @@ export default function App() {
                 type="button"
                 onClick={() => handleAnswer(opt.index)}
                 disabled={hasAnswered}
-                className={`relative rounded-3xl border-2 flex flex-col items-center justify-center transition-all duration-150 select-none bg-gradient-to-br ${opt.gradient} ${opt.border} shadow-2xl ${opt.shadow} cursor-pointer ${
+                className={`relative rounded-[28px] border flex flex-col items-center justify-center transition-all duration-150 select-none bg-gradient-to-br ${opt.gradient} ${opt.border} shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_16px_36px_rgba(0,0,0,0.45)] ${opt.shadow} cursor-pointer ${
                   isSelected
                     ? 'ring-4 ring-white scale-[0.98]'
                     : isDimmed
                     ? 'opacity-20 grayscale scale-95 pointer-events-none'
-                    : 'active:scale-95 hover:brightness-105'
+                    : 'active:scale-[0.96] hover:brightness-105'
                 }`}
               >
-                <div className="p-1">
-                  {opt.icon}
-                </div>
-                <span className={`text-xs font-black uppercase tracking-wider ${opt.textColor} mt-2`}>
-                  {opt.name}
+                <span className="text-6xl sm:text-7xl font-black text-white tracking-tight drop-shadow-md leading-none">
+                  {opt.letter}
                 </span>
 
                 {isSelected && (
-                  <div className="absolute top-3 right-3 bg-white text-black p-1 rounded-full shadow-lg">
+                  <div className="absolute top-3.5 right-3.5 bg-white text-black p-1 rounded-full shadow-lg">
                     <Check size={14} className="stroke-[3]" />
                   </div>
                 )}
@@ -1752,6 +1769,14 @@ export default function App() {
     const correctIndex = gameState.correctIndex !== undefined ? gameState.correctIndex : 0;
     const leaderboard = gameState.leaderboard || [];
 
+    const syncedNowMs = liveTickNow + serverOffsetRef.current;
+    const rDuration = Number(gameState.resultsDuration || 6);
+    const rElapsed = gameState.resultsStartedAt
+      ? Math.max(0, (syncedNowMs - new Date(gameState.resultsStartedAt).getTime()) / 1000)
+      : Math.max(0, rDuration - (gameState.resultsTimeRemaining ?? rDuration));
+    const resultsSecondsLeft = Math.max(0, Math.ceil(rDuration - rElapsed));
+    const isLastQuestion = (gameState.currentIndex + 1) >= (gameState.totalQuestions || 1);
+
     return (
       <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
         {/* Background Atmosphere */}
@@ -1769,37 +1794,37 @@ export default function App() {
         {/* Result Banner */}
         <header className="relative z-10 text-center pt-1 pb-3">
           <div
-            className={`p-5 rounded-3xl border shadow-2xl backdrop-blur-2xl flex flex-col items-center ${
+            className={`p-5 rounded-[28px] border shadow-2xl backdrop-blur-2xl flex flex-col items-center ${
               isCorrect
-                ? 'bg-emerald-500/15 border-emerald-500/40 shadow-emerald-500/20'
-                : 'bg-rose-500/15 border-rose-500/40 shadow-rose-500/20'
+                ? 'bg-[#30D158]/15 border-[#30D158]/40 shadow-[#30D158]/20'
+                : 'bg-[#FF453A]/15 border-[#FF453A]/40 shadow-[#FF453A]/20'
             }`}
           >
             {isCorrect ? (
               <>
-                <CheckCircle2 size={36} className="text-emerald-400 mb-1" />
-                <h2 className="text-2xl font-black text-emerald-400">CORRECT!</h2>
-                <span className="text-sm font-bold text-white mt-0.5">+{pointsEarned} pts</span>
+                <CheckCircle2 size={36} className="text-[#30D158] mb-1" />
+                <h2 className="text-2xl font-bold text-[#30D158]">Correct</h2>
+                <span className="text-sm font-semibold text-white mt-0.5 tabular-nums">+{pointsEarned} pts</span>
               </>
             ) : (
               <>
-                <XCircle size={36} className="text-rose-400 mb-1" />
-                <h2 className="text-2xl font-black text-rose-400">INCORRECT</h2>
-                <span className="text-sm text-neutral-400 mt-0.5">+0 pts</span>
+                <XCircle size={36} className="text-[#FF453A] mb-1" />
+                <h2 className="text-2xl font-bold text-[#FF453A]">Incorrect</h2>
+                <span className="text-sm text-white/55 mt-0.5 tabular-nums">+0 pts</span>
               </>
             )}
 
-            <div className="mt-3 flex items-center gap-3 text-xs font-semibold px-4 py-1.5 rounded-full bg-white/[0.06] border border-white/10 text-white/80">
-              <span className="font-mono font-bold text-white">{gameState.score || 0} pts</span>
+            <div className="mt-3 flex items-center gap-3 text-xs font-semibold px-4 py-1.5 rounded-full bg-white/[0.07] border border-white/10 text-white/80">
+              <span className="tabular-nums font-bold text-white">{gameState.score || 0} pts</span>
               <span>&bull;</span>
-              <span className="flex items-center gap-1 font-mono">
+              <span className="flex items-center gap-1 tabular-nums">
                 Rank #{gameState.playerRank || 1}
                 {gameState.rankDelta > 0 ? (
-                  <span className="text-emerald-400 font-bold flex items-center">
+                  <span className="text-[#30D158] font-bold flex items-center">
                     <TrendingUp size={12} /> +{gameState.rankDelta}
                   </span>
                 ) : gameState.rankDelta < 0 ? (
-                  <span className="text-rose-400 font-bold flex items-center">
+                  <span className="text-[#FF453A] font-bold flex items-center">
                     <TrendingDown size={12} /> {gameState.rankDelta}
                   </span>
                 ) : (
@@ -1840,7 +1865,7 @@ export default function App() {
 
         <main className="relative z-10 flex-1 overflow-y-auto mb-2 no-scrollbar">
           {resultsActiveTab === 'stats' ? (
-            <div className="space-y-3 bg-white/[0.03] backdrop-blur-2xl border border-white/10 p-5 rounded-3xl shadow-2xl">
+            <div className="space-y-3 bg-white/[0.05] backdrop-blur-2xl border border-white/12 p-5 rounded-[26px] shadow-2xl">
               {PAD_OPTIONS.map(opt => {
                 const count = optionCounts[opt.index] || 0;
                 const percentage = Math.round((count / totalAnswers) * 100);
@@ -1849,16 +1874,18 @@ export default function App() {
                 return (
                   <div key={opt.index} className="flex flex-col gap-1.5">
                     <div className="flex items-center justify-between text-xs font-semibold">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-3.5 h-3.5 rounded-full ${opt.color} shadow-sm`} />
-                        <span className="text-white font-bold">{opt.name}</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className={`w-6 h-6 rounded-lg ${opt.color} flex items-center justify-center text-white font-bold text-xs shadow-sm`}>
+                          {opt.letter}
+                        </span>
+                        <span className="text-white font-semibold">{opt.name}</span>
                         {isThisCorrect && (
-                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center gap-1">
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#30D158]/20 text-[#30D158] border border-[#30D158]/30 flex items-center gap-1">
                             <Check size={11} className="stroke-[3]" /> Correct
                           </span>
                         )}
                       </div>
-                      <span className="text-neutral-400 font-mono text-xs font-bold">
+                      <span className="text-white/65 tabular-nums text-xs font-bold">
                         {count} ({percentage}%)
                       </span>
                     </div>
@@ -1888,10 +1915,10 @@ export default function App() {
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <span className={`w-7 h-7 rounded-xl flex items-center justify-center font-mono font-black text-xs ${
-                        idx === 0 ? 'bg-amber-400 text-black' : idx === 1 ? 'bg-slate-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-white/[0.08] text-neutral-300'
+                      <span className={`w-7 h-7 rounded-xl flex items-center justify-center tabular-nums font-bold text-xs ${
+                        idx === 0 ? 'bg-[#FFD60A] text-black' : idx === 1 ? 'bg-slate-200 text-black' : idx === 2 ? 'bg-[#FF9F0A] text-black' : 'bg-white/[0.08] text-neutral-300'
                       }`}>
-                        #{idx + 1}
+                        {idx + 1}
                       </span>
                       <CharacterAvatar
                         config={item.avatarConfig || avatarConfig}
@@ -1901,17 +1928,17 @@ export default function App() {
                       />
                       <div>
                         <span className="text-sm font-bold text-white block">{item.nickname}</span>
-                        <span className="text-xs text-neutral-400 font-mono font-bold">{item.score} pts</span>
+                        <span className="text-xs text-white/55 tabular-nums font-semibold">{item.score} pts</span>
                       </div>
                     </div>
 
-                    <div className="text-xs font-bold font-mono">
+                    <div className="text-xs font-bold tabular-nums">
                       {item.delta > 0 ? (
-                        <span className="text-emerald-400 flex items-center gap-0.5 font-bold">
+                        <span className="text-[#30D158] flex items-center gap-0.5 font-bold">
                           <TrendingUp size={13} /> +{item.delta}
                         </span>
                       ) : item.delta < 0 ? (
-                        <span className="text-rose-400 flex items-center gap-0.5 font-bold">
+                        <span className="text-[#FF453A] flex items-center gap-0.5 font-bold">
                           <TrendingDown size={13} /> {item.delta}
                         </span>
                       ) : (
@@ -1927,15 +1954,15 @@ export default function App() {
           )}
         </main>
 
-        <footer className="relative z-10 text-center text-xs font-mono text-neutral-500 py-1">
-          Next question starting soon...
+        <footer className="relative z-10 text-center text-xs font-semibold text-white/60 py-1.5 tabular-nums">
+          {isLastQuestion ? 'Final podium in' : 'Next question in'} <span className="text-[#30D158] font-bold">{resultsSecondsLeft}s</span>
         </footer>
       </div>
     );
   }
 
   // ---------------------------------------------------------------------------
-  // SCREEN 7: GRAND FINALE PODIUM & CELEBRATION
+  // SCREEN 7: FINAL RESULTS (NO COMMENTS, MATCHED THEME BACK BUTTON)
   // ---------------------------------------------------------------------------
   if (gameState && gameState.status === 'ended') {
     const podium = gameState.podium || [];
@@ -1944,16 +1971,16 @@ export default function App() {
     const first = podium[0];
     const second = podium[1];
     const third = podium[2];
+    const rest = allParticipants.slice(3);
+
+    const formatOrdinal = (n) => {
+      const s = ['th', 'st', 'nd', 'rd'];
+      const v = n % 100;
+      return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
+    };
 
     return (
       <div className="h-screen w-full bg-black text-white flex flex-col justify-between p-4 sm:p-6 max-w-xl mx-auto relative overflow-hidden select-none">
-        <style>{`
-          @keyframes danmaku-podium {
-            0% { transform: translateX(100vw); }
-            100% { transform: translateX(-150%); }
-          }
-        `}</style>
-
         {/* Background Atmosphere */}
         <Squares
           direction="diagonal"
@@ -1963,176 +1990,150 @@ export default function App() {
           hoverFillColor="rgba(94, 92, 230, 0.2)"
         />
 
-        {/* Floating Live Danmaku Comments Overlay */}
-        <div className="absolute inset-0 pointer-events-none overflow-hidden z-25">
-          {podiumComments && podiumComments.slice(0, 15).map((c, idx) => {
-            const topPct = 8 + ((idx % 5) * 15);
-            const animDuration = 8 + ((idx % 3) * 2.5);
-            return (
-              <div
-                key={c._id || idx}
-                className="absolute whitespace-nowrap px-4 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-amber-400/30 text-white shadow-2xl flex items-center gap-2 text-xs font-semibold pointer-events-none"
-                style={{
-                  top: `${topPct}%`,
-                  animation: `danmaku-podium ${animDuration}s linear infinite`,
-                  animationDelay: `${(idx * 1.6) % 5}s`
-                }}
-              >
-                <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_#F59E0B]" />
-                <span className="font-bold text-amber-300">{c.author}:</span>
-                <span className="text-white">{c.text}</span>
-              </div>
-            );
-          })}
+        {/* Ambient Spotlight */}
+        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-[#5E5CE6]/15 rounded-full blur-[160px] pointer-events-none z-1" />
+
+        <div className="relative z-10 text-center pt-2 pb-1 shrink-0">
+          <h1 className="text-3xl font-bold text-white tracking-tight">Final Results</h1>
         </div>
 
-        {/* Ambient Spotlight */}
-        <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[160px] pointer-events-none z-1" />
-
-        <header className="relative z-10 text-center pt-2 pb-2">
-          <ShinyText text="Podium" speed={2.5} className="text-3xl font-black text-white tracking-wide" />
-        </header>
-
-        {/* 3-Place Podium with Ladder Climbing Animation */}
-        <div className="relative z-10 flex items-end justify-center gap-3 mb-2">
-          {/* 2nd Place: Silver Ladder Climb */}
+        {/* 3-Place Podium */}
+        <div className="relative z-10 flex items-end justify-center gap-3 my-auto pt-2 shrink-0">
+          {/* 2nd Place */}
           {second && (
             <motion.div
-              initial={{ y: 90, opacity: 0 }}
+              initial={{ y: 80, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.9, delay: 0.8, type: 'spring', bounce: 0.35 }}
-              className="flex-1 flex flex-col items-center max-w-[110px]"
+              transition={{ duration: 0.7, delay: 0.35, type: 'spring', bounce: 0.3 }}
+              className="flex-1 flex flex-col items-center max-w-[115px]"
             >
               <CharacterAvatar
                 config={second.avatarConfig || avatarConfig}
                 mode="fullBody"
-                size={75}
+                size={72}
                 animate="celebrate"
               />
-              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-1">
+              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-0.5">
                 {second.nickname}
               </span>
-              <div className="w-full h-24 bg-gradient-to-t from-slate-600 to-slate-400 border-t-2 border-slate-300 rounded-t-3xl flex flex-col items-center justify-between p-2 font-black text-base text-black shadow-xl shadow-slate-900/50 relative overflow-hidden">
-                <div className="w-full flex flex-col items-center gap-1.5 opacity-30 mt-1">
-                  <div className="w-3/4 h-1 bg-white/70 rounded-full" />
-                  <div className="w-3/4 h-1 bg-white/70 rounded-full" />
-                  <div className="w-3/4 h-1 bg-white/70 rounded-full" />
-                </div>
-                <span>2nd</span>
+              <span className="text-[11px] font-semibold tabular-nums text-white/55 mb-1">
+                {second.score} pts
+              </span>
+              <div className="w-full h-24 bg-gradient-to-t from-slate-600/85 to-slate-400/95 border-t-2 border-slate-200/70 rounded-t-3xl flex items-center justify-center font-black text-base text-black shadow-xl">
+                2nd
               </div>
             </motion.div>
           )}
 
-          {/* 1st Place: Gold Crown & Ladder Peak Climb */}
+          {/* 1st Place */}
           {first && (
             <motion.div
-              initial={{ y: 130, opacity: 0 }}
+              initial={{ y: 110, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 1.1, delay: 1.5, type: 'spring', bounce: 0.4 }}
-              className="flex-1 flex flex-col items-center max-w-[130px] z-10"
+              transition={{ duration: 0.85, delay: 0.65, type: 'spring', bounce: 0.35 }}
+              className="flex-1 flex flex-col items-center max-w-[135px] z-10"
             >
-              <Crown size={28} className="text-amber-300 animate-bounce mb-1 drop-shadow-[0_0_10px_rgba(251,191,36,0.6)]" />
+              <Crown size={26} className="text-[#FFD60A] animate-bounce mb-1 drop-shadow-[0_0_10px_rgba(255,214,10,0.6)]" />
               <CharacterAvatar
                 config={first.avatarConfig || avatarConfig}
                 mode="fullBody"
-                size={95}
+                size={92}
                 animate="celebrate"
               />
-              <span className="text-xs font-black text-amber-300 truncate max-w-full mt-1.5 mb-1">
+              <span className="text-xs font-black text-[#FFD60A] truncate max-w-full mt-1.5 mb-0.5">
                 {first.nickname}
               </span>
-              <div className="w-full h-32 bg-gradient-to-t from-amber-500 to-yellow-400 border-t-2 border-yellow-200 rounded-t-3xl flex flex-col items-center justify-between p-2 font-black text-xl text-black shadow-2xl shadow-amber-500/30 relative overflow-hidden">
-                <div className="w-full flex flex-col items-center gap-2 opacity-35 mt-1">
-                  <div className="w-3/4 h-1 bg-black rounded-full" />
-                  <div className="w-3/4 h-1 bg-black rounded-full" />
-                  <div className="w-3/4 h-1 bg-black rounded-full" />
-                  <div className="w-3/4 h-1 bg-black rounded-full" />
-                </div>
-                <span>1st</span>
+              <span className="text-[11px] font-bold tabular-nums text-[#30D158] mb-1">
+                {first.score} pts
+              </span>
+              <div className="w-full h-28 bg-gradient-to-t from-amber-500 to-[#FFD60A] border-t-2 border-yellow-200 rounded-t-3xl flex items-center justify-center font-black text-xl text-black shadow-2xl shadow-amber-500/25">
+                1st
               </div>
             </motion.div>
           )}
 
-          {/* 3rd Place: Bronze Ladder Climb */}
+          {/* 3rd Place */}
           {third && (
             <motion.div
-              initial={{ y: 70, opacity: 0 }}
+              initial={{ y: 60, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.8, delay: 0.2, type: 'spring', bounce: 0.35 }}
-              className="flex-1 flex flex-col items-center max-w-[110px]"
+              transition={{ duration: 0.65, delay: 0.15, type: 'spring', bounce: 0.3 }}
+              className="flex-1 flex flex-col items-center max-w-[115px]"
             >
               <CharacterAvatar
                 config={third.avatarConfig || avatarConfig}
                 mode="fullBody"
-                size={70}
+                size={66}
                 animate="celebrate"
               />
-              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-1">
+              <span className="text-xs font-bold text-white truncate max-w-full mt-1.5 mb-0.5">
                 {third.nickname}
               </span>
-              <div className="w-full h-20 bg-gradient-to-t from-amber-900 to-amber-700 border-t-2 border-amber-600 rounded-t-3xl flex flex-col items-center justify-between p-2 font-black text-base text-amber-200 shadow-xl shadow-amber-950/50 relative overflow-hidden">
-                <div className="w-full flex flex-col items-center gap-1.5 opacity-30 mt-1">
-                  <div className="w-3/4 h-1 bg-white/70 rounded-full" />
-                  <div className="w-3/4 h-1 bg-white/70 rounded-full" />
-                </div>
-                <span>3rd</span>
+              <span className="text-[11px] font-semibold tabular-nums text-white/55 mb-1">
+                {third.score} pts
+              </span>
+              <div className="w-full h-20 bg-gradient-to-t from-amber-900/90 to-[#FF9F0A]/80 border-t-2 border-amber-400/50 rounded-t-3xl flex items-center justify-center font-black text-base text-black shadow-xl">
+                3rd
               </div>
             </motion.div>
           )}
         </div>
 
         {/* Personal Standing */}
-        <div className="relative z-10 bg-white/[0.04] backdrop-blur-2xl border border-white/10 rounded-2xl p-3 text-center mb-2 shadow-xl">
-          <span className="text-xs sm:text-sm text-neutral-300 font-medium">
-            You finished <b className="text-indigo-400 font-black">#{gameState.finalRank || 1}</b> with{' '}
-            <b className="text-emerald-400 font-mono font-bold">{gameState.finalScore || 0} pts</b>
+        <div className="relative z-10 bg-white/[0.05] backdrop-blur-2xl border border-white/12 rounded-2xl p-3 text-center shadow-xl shrink-0">
+          <span className="text-xs sm:text-sm text-white/75 font-medium">
+            You finished <b className="text-indigo-400 font-bold">#{gameState.finalRank || 1}</b> with{' '}
+            <b className="text-[#30D158] tabular-nums font-bold">{gameState.finalScore || 0} pts</b>
           </span>
         </div>
 
-        {/* Class Celebration Parade */}
-        <div className="relative z-10 bg-white/[0.03] backdrop-blur-xl border border-white/10 rounded-2xl p-2.5 mb-2 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-4 min-w-max">
-            {allParticipants.map((p, idx) => (
-              <div key={p._id || idx} className="flex flex-col items-center text-center">
-                <CharacterAvatar
-                  config={p.avatarConfig || avatarConfig}
-                  mode="fullBody"
-                  size={48}
-                  animate="celebrate"
-                />
-                <span className="text-[11px] font-bold text-white truncate max-w-[65px] mt-1">{p.nickname}</span>
+        {/* Remaining Rankings (4th, 5th, etc.) */}
+        {rest.length > 0 && (
+          <div className="relative z-10 bg-white/[0.04] backdrop-blur-xl border border-white/10 rounded-2xl p-2.5 max-h-36 overflow-y-auto no-scrollbar space-y-1.5 shrink-0">
+            {rest.map((p, idx) => (
+              <div
+                key={p._id || idx}
+                className={`flex items-center justify-between px-3 py-2 rounded-xl border ${
+                  p.nickname === session?.nickname
+                    ? 'bg-indigo-500/20 border-indigo-400/40'
+                    : 'bg-white/[0.03] border-white/[0.06]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-xs font-bold tabular-nums text-white/55 w-8 shrink-0">
+                    {formatOrdinal(idx + 4)}
+                  </span>
+                  <CharacterAvatar
+                    config={p.avatarConfig || avatarConfig}
+                    mode="bust"
+                    size={28}
+                    animate="none"
+                  />
+                  <span className="text-xs font-semibold text-white truncate">{p.nickname}</span>
+                </div>
+                <span className="text-xs font-bold tabular-nums text-white/75 shrink-0">{p.score} pts</span>
               </div>
             ))}
           </div>
-        </div>
+        )}
 
-        {/* Live Danmaku Floating Comment Input Bar */}
-        <form onSubmit={handleSendPodiumComment} className="relative z-20 flex items-center gap-2 mb-2">
-          <input
-            type="text"
-            value={newPodiumComment}
-            onChange={e => setNewPodiumComment(e.target.value)}
-            placeholder="Send a live comment to podium..."
-            maxLength={80}
-            className="flex-1 h-12 px-4 rounded-2xl bg-white/[0.06] backdrop-blur-xl border border-white/15 text-white placeholder:text-neutral-500 text-xs focus:outline-none focus:border-amber-400/60"
-          />
-          <button
-            type="submit"
-            disabled={!newPodiumComment.trim() || sendingComment}
-            className="h-12 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 active:scale-95 disabled:opacity-40 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 flex items-center gap-1.5 transition cursor-pointer"
+        {/* Back Button Matching Landing Page StarBorder Theme */}
+        <div className="relative z-10 pt-1 shrink-0">
+          <StarBorder
+            as="button"
+            type="button"
+            onClick={handleLeaveGame}
+            color="#5E5CE6"
+            speed="3.5s"
+            className="w-full cursor-pointer active:scale-95 transition-transform shadow-2xl"
+            innerClassName="h-12 px-6 flex items-center justify-center"
           >
-            <Send size={14} />
-            <span>Send</span>
-          </button>
-        </form>
-
-        <button
-          type="button"
-          onClick={handleLeaveGame}
-          className="relative z-10 h-12 w-full rounded-2xl bg-gradient-to-r from-[#5E5CE6] to-[#0A84FF] hover:brightness-110 active:scale-95 text-white font-black text-sm shadow-xl shadow-[#5E5CE6]/30 transition-all flex items-center justify-center cursor-pointer"
-        >
-          Home
-        </button>
+            <div className="font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 text-white">
+              <ArrowLeft size={16} />
+              <span>Back</span>
+            </div>
+          </StarBorder>
+        </div>
       </div>
     );
   }

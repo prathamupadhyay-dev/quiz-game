@@ -63,7 +63,7 @@ router.get('/dashboard', async (req, res) => {
       Game.find()
         .sort({ createdAt: -1 })
         .limit(5)
-        .populate('hostId', 'name email')
+        .populate('hostId', 'username name')
         .lean()
     ]);
 
@@ -89,8 +89,7 @@ router.get('/dashboard', async (req, res) => {
       type: game.type,
       pin: game.pin,
       status: game.status,
-      hostName: game.hostId ? game.hostId.name : 'Unknown',
-      hostEmail: game.hostId ? game.hostId.email : '',
+      hostName: game.hostId ? (game.hostId.username || game.hostId.name) : 'Unknown',
       playerCount: countMap[game._id.toString()] || 0,
       createdAt: game.createdAt,
       endedAt: game.endedAt
@@ -137,7 +136,7 @@ router.get('/users', async (req, res) => {
 
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
-      query.$or = [{ name: regex }, { email: regex }, { username: regex }];
+      query.$or = [{ name: regex }, { username: regex }];
     }
 
     let sortObj = { createdAt: -1 };
@@ -146,9 +145,9 @@ router.get('/users', async (req, res) => {
     else if (sort === 'last_online') sortObj = { lastOnline: -1 };
 
     const users = await User.find(query)
-      .select('-passwordHash')
-      .populate('createdBy', 'name email')
-      .populate('assignedTeacherIds', 'name email')
+      .select('-passwordHash -email')
+      .populate('createdBy', 'username name')
+      .populate('assignedTeacherIds', 'username name')
       .sort(sortObj)
       .lean();
 
@@ -188,8 +187,8 @@ router.get('/users', async (req, res) => {
 router.post('/users', async (req, res) => {
   try {
     const {
+      username,
       name,
-      email,
       password,
       role,
       access,
@@ -197,23 +196,24 @@ router.post('/users', async (req, res) => {
       disabled
     } = req.body;
 
-    if (!name || !email || !password || !role) {
+    const cleanUsername = (username || name || '').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (!cleanUsername || !password || !role) {
       return res.status(400).json({
-        error: 'Name, email, password, and role are required'
+        error: 'Username, password, and role are required'
       });
     }
 
-    const validRoles = ['admin', 'principal', 'teacher', 'moderator'];
+    const validRoles = ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'];
     if (!validRoles.includes(role)) {
       return res.status(400).json({
         error: 'Invalid role specified'
       });
     }
 
-    const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
+    const existingUser = await User.findOne({ username: cleanUsername });
     if (existingUser) {
       return res.status(400).json({
-        error: 'A user with this email already exists'
+        error: 'Username is already taken'
       });
     }
 
@@ -221,8 +221,8 @@ router.post('/users', async (req, res) => {
     const passwordHash = await bcrypt.hash(password, salt);
 
     const newUser = new User({
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
+      username: cleanUsername,
+      name: (name || cleanUsername).trim(),
       passwordHash,
       role,
       createdBy: req.user.userId,
@@ -237,9 +237,9 @@ router.post('/users', async (req, res) => {
     await newUser.save();
 
     const created = await User.findById(newUser._id)
-      .select('-passwordHash')
-      .populate('createdBy', 'name email')
-      .populate('assignedTeacherIds', 'name email')
+      .select('-passwordHash -email')
+      .populate('createdBy', 'username name')
+      .populate('assignedTeacherIds', 'username name')
       .lean();
 
     res.status(201).json(created);
@@ -253,8 +253,8 @@ router.put('/users/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const {
+      username,
       name,
-      email,
       role,
       access,
       assignedTeacherIds,
@@ -266,20 +266,23 @@ router.put('/users/:id', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    if (email && email.toLowerCase().trim() !== user.email) {
-      const emailTaken = await User.findOne({
-        email: email.toLowerCase().trim(),
-        _id: { $ne: id }
-      });
-      if (emailTaken) {
-        return res.status(400).json({ error: 'Email is already in use by another account' });
+    if (username) {
+      const cleanUsername = username.toLowerCase().replace(/[^a-z0-9_]/g, '');
+      if (cleanUsername && cleanUsername !== user.username) {
+        const usernameTaken = await User.findOne({
+          username: cleanUsername,
+          _id: { $ne: id }
+        });
+        if (usernameTaken) {
+          return res.status(400).json({ error: 'Username is already in use by another account' });
+        }
+        user.username = cleanUsername;
       }
-      user.email = email.toLowerCase().trim();
     }
 
     if (name) user.name = name.trim();
     if (role) {
-      const validRoles = ['admin', 'principal', 'teacher', 'moderator'];
+      const validRoles = ['admin', 'creator', 'presentor', 'moderator', 'user', 'principal', 'teacher', 'student'];
       if (!validRoles.includes(role)) {
         return res.status(400).json({ error: 'Invalid role specified' });
       }
@@ -308,9 +311,9 @@ router.put('/users/:id', async (req, res) => {
     await user.save();
 
     const updated = await User.findById(id)
-      .select('-passwordHash')
-      .populate('createdBy', 'name email')
-      .populate('assignedTeacherIds', 'name email')
+      .select('-passwordHash -email')
+      .populate('createdBy', 'username name')
+      .populate('assignedTeacherIds', 'username name')
       .lean();
 
     res.json(updated);
@@ -334,9 +337,9 @@ router.patch('/users/:id/status', async (req, res) => {
       { disabled: Boolean(disabled) },
       { new: true }
     )
-      .select('-passwordHash')
-      .populate('createdBy', 'name email')
-      .populate('assignedTeacherIds', 'name email')
+      .select('-passwordHash -email')
+      .populate('createdBy', 'username name')
+      .populate('assignedTeacherIds', 'username name')
       .lean();
 
     if (!user) {
@@ -394,9 +397,9 @@ router.delete('/users/:id', async (req, res) => {
 router.get('/quizzes', async (req, res) => {
   try {
     const quizzes = await Quiz.find()
-      .populate('ownerId', 'name email')
+      .populate('ownerId', 'username name')
       .populate('categoryId', 'name')
-      .populate('lastEditedBy', 'name email')
+      .populate('lastEditedBy', 'username name')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -405,8 +408,7 @@ router.get('/quizzes', async (req, res) => {
       title: q.title,
       categoryName: q.categoryId ? q.categoryId.name : 'Uncategorized',
       categoryId: q.categoryId ? q.categoryId._id : null,
-      ownerName: q.ownerId ? q.ownerId.name : 'Unknown',
-      ownerEmail: q.ownerId ? q.ownerId.email : '',
+      ownerName: q.ownerId ? (q.ownerId.username || q.ownerId.name) : 'Unknown',
       questionCount: q.questions ? q.questions.length : 0,
       createdAt: q.createdAt,
       updatedAt: q.updatedAt
@@ -422,9 +424,9 @@ router.get('/quizzes', async (req, res) => {
 router.get('/quizzes/:id', async (req, res) => {
   try {
     const quiz = await Quiz.findById(req.params.id)
-      .populate('ownerId', 'name email')
+      .populate('ownerId', 'username name')
       .populate('categoryId', 'name')
-      .populate('lastEditedBy', 'name email')
+      .populate('lastEditedBy', 'username name')
       .lean();
 
     if (!quiz) {
@@ -455,15 +457,14 @@ router.delete('/quizzes/:id', async (req, res) => {
 router.get('/slides', async (req, res) => {
   try {
     const decks = await SlideDeck.find()
-      .populate('ownerId', 'name email')
+      .populate('ownerId', 'username name')
       .sort({ createdAt: -1 })
       .lean();
 
     const formatted = decks.map((d) => ({
       _id: d._id,
       title: d.title,
-      ownerName: d.ownerId ? d.ownerId.name : 'Unknown',
-      ownerEmail: d.ownerId ? d.ownerId.email : '',
+      ownerName: d.ownerId ? (d.ownerId.username || d.ownerId.name) : 'Unknown',
       slideCount: d.slides ? d.slides.length : 0,
       createdAt: d.createdAt,
       updatedAt: d.updatedAt
@@ -479,7 +480,7 @@ router.get('/slides', async (req, res) => {
 router.get('/slides/:id', async (req, res) => {
   try {
     const deck = await SlideDeck.findById(req.params.id)
-      .populate('ownerId', 'name email')
+      .populate('ownerId', 'username name')
       .lean();
 
     if (!deck) {
@@ -510,7 +511,7 @@ router.delete('/slides/:id', async (req, res) => {
 router.get('/games', async (req, res) => {
   try {
     const games = await Game.find()
-      .populate('hostId', 'name email')
+      .populate('hostId', 'username name')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -529,8 +530,7 @@ router.get('/games', async (req, res) => {
       type: g.type,
       pin: g.pin,
       status: g.status,
-      hostName: g.hostId ? g.hostId.name : 'Unknown',
-      hostEmail: g.hostId ? g.hostId.email : '',
+      hostName: g.hostId ? (g.hostId.username || g.hostId.name) : 'Unknown',
       currentIndex: g.currentIndex,
       playerCount: countMap[g._id.toString()] || 0,
       createdAt: g.createdAt,
@@ -547,7 +547,7 @@ router.get('/games', async (req, res) => {
 router.get('/games/:id', async (req, res) => {
   try {
     const game = await Game.findById(req.params.id)
-      .populate('hostId', 'name email')
+      .populate('hostId', 'username name')
       .lean();
 
     if (!game) {
@@ -573,8 +573,7 @@ router.get('/games/:id', async (req, res) => {
       game: {
         ...game,
         refTitle,
-        hostName: game.hostId ? game.hostId.name : 'Unknown',
-        hostEmail: game.hostId ? game.hostId.email : ''
+        hostName: game.hostId ? (game.hostId.username || game.hostId.name) : 'Unknown'
       },
       players
     });
@@ -592,7 +591,7 @@ router.get('/games/:id', async (req, res) => {
 router.get('/anime-categories', async (req, res) => {
   try {
     const categories = await AnimeCategory.find()
-      .populate('createdBy', 'name email')
+      .populate('createdBy', 'username name')
       .sort({ name: 1 })
       .lean();
     res.json(categories);
@@ -699,7 +698,7 @@ router.get('/characters', async (req, res) => {
   try {
     const characters = await AnimeCharacter.find()
       .populate('categoryId', 'name slug color')
-      .populate('createdBy', 'name email')
+      .populate('createdBy', 'username name')
       .sort({ createdAt: -1 })
       .lean();
     res.json(characters);
@@ -1006,7 +1005,7 @@ router.post('/characters/confirm-ai', async (req, res) => {
 router.get('/categories', async (req, res) => {
   try {
     const categories = await Category.find()
-      .populate('createdBy', 'name email')
+      .populate('createdBy', 'username name')
       .sort({ name: 1 })
       .lean();
 
