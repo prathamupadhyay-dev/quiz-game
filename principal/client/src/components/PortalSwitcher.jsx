@@ -328,30 +328,32 @@ export default function PortalSwitcher({
                   speed={3}
                   className="text-2xl sm:text-3xl font-black truncate tracking-tight"
                 />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveView((prev) => (prev === 'edit-options' ? 'menu' : 'edit-options'));
-                    setAccessDeniedNotice(null);
-                    setUsernameStatus(null);
-                    setPasswordStatus(null);
-                  }}
-                  className={`w-8 h-8 rounded-full flex items-center justify-center border transition cursor-pointer shrink-0 ${
-                    activeView === 'edit-options' || activeView === 'change-username' || activeView === 'change-password'
-                      ? 'bg-white text-black border-white'
-                      : 'bg-transparent border-white/20 hover:border-white/50 text-neutral-300 hover:text-white'
-                  }`}
-                  title="Edit Username or Password"
-                >
-                  <Pencil size={13} />
-                </button>
+                {!user?.isGuest && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveView((prev) => (prev === 'edit-options' ? 'menu' : 'edit-options'));
+                      setAccessDeniedNotice(null);
+                      setUsernameStatus(null);
+                      setPasswordStatus(null);
+                    }}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center border transition cursor-pointer shrink-0 ${
+                      activeView === 'edit-options' || activeView === 'change-username' || activeView === 'change-password'
+                        ? 'bg-white text-black border-white'
+                        : 'bg-transparent border-white/20 hover:border-white/50 text-neutral-300 hover:text-white'
+                    }`}
+                    title="Edit Username or Password"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                )}
               </div>
 
               <div className="text-xs text-neutral-400">
-                Access: <span className="text-white font-semibold">{accessSummary}</span>
+                Access: <span className="text-white font-semibold">{user?.isGuest ? 'Temporary Guest' : accessSummary}</span>
               </div>
               <div className="text-xs text-neutral-400">
-                Mode: <span className="text-white font-semibold">{currentModeLabel}</span>
+                Mode: <span className="text-white font-semibold">{user?.isGuest ? 'Guest' : currentModeLabel}</span>
               </div>
             </div>
 

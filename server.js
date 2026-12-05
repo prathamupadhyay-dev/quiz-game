@@ -247,6 +247,63 @@ app.post(['/api/auth/register', '/auth/register'], async (req, res) => {
   }
 });
 
+// Temporary Guest Auth (no persistent account required)
+app.post(['/api/auth/guest', '/auth/guest'], async (req, res) => {
+  try {
+    let presetOutfit = 'naruto';
+    try {
+      await connectDB();
+      const chars = await AnimeCharacter.find({ active: true }).select('characterId').lean();
+      if (chars.length > 0) {
+        presetOutfit = chars[Math.floor(Math.random() * chars.length)].characterId;
+      }
+    } catch (e) {}
+
+    const guestId = new mongoose.Types.ObjectId();
+    const guestUsername = `guest_${Math.floor(1000 + Math.random() * 9000)}`;
+    const guestAvatar = {
+      ...generateRandomAvatarConfig(),
+      presetOutfit
+    };
+
+    const guestPayload = {
+      id: guestId,
+      _id: guestId,
+      username: guestUsername,
+      name: guestUsername,
+      role: 'user',
+      roles: ['user'],
+      isGuest: true,
+      avatarConfig: guestAvatar
+    };
+
+    const token = jwt.sign(
+      {
+        userId: guestId,
+        id: guestId,
+        studentId: guestId,
+        role: 'user',
+        roles: ['user'],
+        username: guestUsername,
+        name: guestUsername,
+        isGuest: true,
+        avatarConfig: guestAvatar
+      },
+      JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+
+    return res.status(200).json({
+      token,
+      user: guestPayload,
+      student: guestPayload
+    });
+  } catch (err) {
+    console.error('Guest auth error:', err);
+    return res.status(500).json({ error: 'Failed to create temporary guest session' });
+  }
+});
+
 // Universal Auth - Me
 app.get(['/api/auth/me', '/auth/me'], async (req, res) => {
   try {
@@ -256,6 +313,19 @@ app.get(['/api/auth/me', '/auth/me'], async (req, res) => {
     }
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.isGuest) {
+      const guestPayload = {
+        id: decoded.id || decoded.userId,
+        _id: decoded.id || decoded.userId,
+        username: decoded.username,
+        name: decoded.name || decoded.username,
+        role: 'user',
+        roles: ['user'],
+        isGuest: true,
+        avatarConfig: decoded.avatarConfig || generateRandomAvatarConfig()
+      };
+      return res.json({ user: guestPayload, student: guestPayload });
+    }
     await connectDB();
     const user = await User.findById(decoded.userId || decoded.id).select('-passwordHash');
     if (!user) {
@@ -287,6 +357,9 @@ app.post(['/api/auth/change-password', '/auth/change-password'], async (req, res
     }
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.isGuest) {
+      return res.status(403).json({ error: 'Guest sessions cannot change password' });
+    }
     await connectDB();
 
     const { newPassword, confirmPassword } = req.body;
@@ -322,6 +395,9 @@ app.post(['/api/auth/change-username', '/auth/change-username'], async (req, res
     }
     const token = authHeader.split(' ')[1];
     const decoded = jwt.verify(token, JWT_SECRET);
+    if (decoded.isGuest) {
+      return res.status(403).json({ error: 'Guest sessions cannot change account username' });
+    }
     await connectDB();
 
     const { newUsername } = req.body;
@@ -445,6 +521,20 @@ app.get(['/api/student/me', '/student/me'], async (req, res) => {
     } catch (e) {
       return res.status(401).json({ error: 'Invalid or expired student session' });
     }
+    if (decoded.isGuest) {
+      return res.json({
+        student: {
+          _id: decoded.id || decoded.userId,
+          id: decoded.id || decoded.userId,
+          username: decoded.username,
+          name: decoded.name || decoded.username,
+          avatarConfig: decoded.avatarConfig || generateRandomAvatarConfig(),
+          role: 'user',
+          roles: ['user'],
+          isGuest: true
+        }
+      });
+    }
     await connectDB();
     const id = decoded.userId || decoded.studentId || decoded.id;
     let user = await User.findById(id).select('-passwordHash');
@@ -482,12 +572,46 @@ app.put(['/api/student/profile', '/student/profile'], async (req, res) => {
     } catch (e) {
       return res.status(401).json({ error: 'Invalid or expired student session' });
     }
+    const { username, avatarConfig } = req.body;
+    if (decoded.isGuest) {
+      const nextAvatar = avatarConfig && typeof avatarConfig === 'object'
+        ? { ...(decoded.avatarConfig || {}), ...avatarConfig }
+        : (decoded.avatarConfig || generateRandomAvatarConfig());
+      const guestStudent = {
+        _id: decoded.id || decoded.userId,
+        id: decoded.id || decoded.userId,
+        username: decoded.username,
+        name: decoded.name || decoded.username,
+        avatarConfig: nextAvatar,
+        role: 'user',
+        roles: ['user'],
+        isGuest: true
+      };
+      const refreshedToken = jwt.sign(
+        {
+          userId: guestStudent.id,
+          id: guestStudent.id,
+          studentId: guestStudent.id,
+          username: guestStudent.username,
+          name: guestStudent.name,
+          role: 'user',
+          roles: ['user'],
+          isGuest: true,
+          avatarConfig: nextAvatar
+        },
+        JWT_SECRET,
+        { expiresIn: '12h' }
+      );
+      return res.json({
+        success: true,
+        token: refreshedToken,
+        student: guestStudent
+      });
+    }
     await connectDB();
     const id = decoded.userId || decoded.studentId || decoded.id;
     let user = await User.findById(id);
     if (!user) return res.status(404).json({ error: 'User not found' });
-
-    const { username, avatarConfig } = req.body;
     if (username && username.toLowerCase().trim() !== (user.username || '')) {
       const cleanUsername = username.toLowerCase().trim();
       if (!/^[a-z0-9_]{3,24}$/.test(cleanUsername)) {

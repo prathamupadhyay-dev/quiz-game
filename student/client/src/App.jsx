@@ -514,10 +514,48 @@ export default function App() {
     }
   };
 
+  const handleGuestLogin = async () => {
+    if (authLoading || isWarping) return;
+    setAuthLoading(true);
+    setAuthError('');
+    try {
+      const res = await fetch('/api/auth/guest', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to start guest session');
+      }
+
+      setIsWarping(true);
+      window.dispatchEvent(new CustomEvent('zync:warp', { detail: { duration: 750 } }));
+      const guestUser = data.user || data.student;
+      localStorage.setItem('zync_token', data.token);
+      localStorage.setItem('zync_user', JSON.stringify(guestUser));
+      localStorage.setItem('zync_student_auth_token', data.token);
+
+      setAuthToken(data.token);
+      setStudent(guestUser);
+      setGameNickname(guestUser?.username || 'Guest');
+      if (guestUser?.avatarConfig) {
+        setAvatarConfig(guestUser.avatarConfig);
+      }
+
+      setTimeout(() => {
+        setShowStage(true);
+        setIsWarping(false);
+      }, 650);
+    } catch (err) {
+      setAuthError(err.message || 'Unable to join as guest');
+      setIsWarping(false);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleSignOut = () => {
     clearAllAuthStorage();
     setAuthToken('');
     setStudent(null);
+    setGameNickname('');
     setSession(null);
     setGameState(null);
     setIsWardrobeOpen(false);
@@ -628,7 +666,15 @@ export default function App() {
       });
       if (res.ok) {
         const data = await res.json();
-        setStudent(data.student);
+        if (data.token) {
+          localStorage.setItem('zync_token', data.token);
+          localStorage.setItem('zync_student_auth_token', data.token);
+          setAuthToken(data.token);
+        }
+        if (data.student) {
+          localStorage.setItem('zync_user', JSON.stringify(data.student));
+          setStudent(data.student);
+        }
         initialAvatarConfigRef.current = { ...avatarConfig };
         setIsWardrobeOpen(false);
       }
@@ -1031,21 +1077,21 @@ export default function App() {
               ? { opacity: 0, scale: 0.85, filter: 'blur(12px)', transition: { duration: 0.45 } }
               : { opacity: 1, scale: 1, filter: 'blur(0px)', transition: { duration: 0.4 } }
           }
-          className="relative z-10 h-full w-full flex flex-col items-center justify-center px-6 py-6 select-none"
+          className="relative z-10 h-full w-full flex flex-col items-center justify-center px-6 py-4 select-none"
         >
           <div className="w-full max-w-md flex flex-col items-center text-center">
-            <h1 className="text-5xl sm:text-6xl font-black tracking-[0.26em] mb-9">
+            <h1 className="text-4xl sm:text-6xl font-black tracking-[0.26em] mb-6 sm:mb-8">
               <ShinyText text="ZYNC" speed={2.6} />
             </h1>
 
             {authError && (
-              <div className="w-full mb-5 px-4 py-2.5 rounded-full bg-white/[0.06] border border-white/25 text-white text-xs sm:text-sm font-medium text-center">
+              <div className="w-full mb-4 px-4 py-2 rounded-full bg-white/[0.06] border border-white/25 text-white text-xs sm:text-sm font-medium text-center">
                 {authError}
               </div>
             )}
 
-            <form onSubmit={handleAuthSubmit} className="w-full space-y-5">
-              <div className="space-y-2 text-center">
+            <form onSubmit={handleAuthSubmit} className="w-full space-y-3.5 sm:space-y-4">
+              <div className="space-y-1.5 text-center">
                 <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
                   <ShinyText text="Username" speed={3.8} />
                 </label>
@@ -1059,11 +1105,11 @@ export default function App() {
                   placeholder="username"
                   maxLength={24}
                   required
-                  className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg font-mono text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                  className="w-full h-12 sm:h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg font-mono text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
                 />
               </div>
 
-              <div className="space-y-2 text-center">
+              <div className="space-y-1.5 text-center">
                 <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
                   <ShinyText text="Password" speed={3.8} />
                 </label>
@@ -1073,12 +1119,12 @@ export default function App() {
                   onChange={(e) => setAuthPassword(e.target.value)}
                   placeholder="••••••••"
                   required
-                  className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                  className="w-full h-12 sm:h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
                 />
               </div>
 
               {authMode === 'register' && (
-                <div className="space-y-2 text-center">
+                <div className="space-y-1.5 text-center">
                   <label className="block text-xs font-semibold uppercase tracking-[0.2em] text-zinc-400">
                     <ShinyText text="Confirm Password" speed={3.8} />
                   </label>
@@ -1088,12 +1134,12 @@ export default function App() {
                     onChange={(e) => setAuthConfirmPassword(e.target.value)}
                     placeholder="••••••••"
                     required
-                    className="w-full h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
+                    className="w-full h-12 sm:h-14 px-6 bg-white/[0.03] border border-white/20 focus:border-white/60 rounded-full text-base sm:text-lg text-center text-white placeholder:text-zinc-600 outline-none transition-all backdrop-blur-md"
                   />
                 </div>
               )}
 
-              <div className="pt-2">
+              <div className="pt-1">
                 <StarBorder
                   as="button"
                   type="submit"
@@ -1101,9 +1147,9 @@ export default function App() {
                   color="#E4E4E7"
                   speed="3.5s"
                   className="w-full cursor-pointer active:scale-95 transition-transform"
-                  innerClassName="h-14 px-8 flex items-center justify-center"
+                  innerClassName="h-12 sm:h-14 px-8 flex items-center justify-center"
                 >
-                  <div className="font-bold text-lg tracking-wide flex items-center justify-center gap-2.5 text-white">
+                  <div className="font-bold text-base sm:text-lg tracking-wide flex items-center justify-center gap-2.5 text-white">
                     <ShinyText
                       text={isWarping ? 'Entering...' : authLoading ? 'Verifying...' : authMode === 'login' ? 'Login' : 'Sign Up'}
                       speed={2.8}
@@ -1114,7 +1160,26 @@ export default function App() {
               </div>
             </form>
 
-            <div className="mt-7 flex flex-col items-center gap-3 w-full">
+            {/* Instant 1-Tap Temporary Guest Login */}
+            <div className="w-full mt-3">
+              <StarBorder
+                as="button"
+                type="button"
+                onClick={handleGuestLogin}
+                disabled={authLoading || isWarping}
+                color="#A1A1AA"
+                speed="4.2s"
+                className="w-full cursor-pointer active:scale-95 transition-transform"
+                innerClassName="h-11 sm:h-12 px-6 flex items-center justify-center"
+              >
+                <div className="font-bold text-sm sm:text-base tracking-wide flex items-center justify-center gap-2 text-white">
+                  <ShinyText text="Guest Login" speed={3} />
+                  <ArrowRight size={16} />
+                </div>
+              </StarBorder>
+            </div>
+
+            <div className="mt-5 flex flex-col items-center gap-2.5 w-full">
               <span className="text-xs sm:text-sm text-zinc-400">
                 {authMode === 'login' ? "Don't have an account?" : 'Already have an account?'}
               </span>
@@ -1129,7 +1194,7 @@ export default function App() {
                 color="#E4E4E7"
                 speed="4s"
                 className="cursor-pointer active:scale-95 transition-transform"
-                innerClassName="h-11 px-8 flex items-center justify-center text-sm font-bold text-white"
+                innerClassName="h-10 sm:h-11 px-8 flex items-center justify-center text-sm font-bold text-white"
               >
                 <ShinyText text={authMode === 'login' ? 'Sign Up' : 'Login'} speed={3} />
               </StarBorder>

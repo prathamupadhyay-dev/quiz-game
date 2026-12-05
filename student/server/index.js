@@ -211,6 +211,57 @@ app.get(['/api/student/generate-avatar', '/student/generate-avatar'], async (req
   }
 });
 
+// Temporary Guest Auth
+app.post(['/api/auth/guest', '/auth/guest'], async (req, res) => {
+  try {
+    let presetOutfit = 'naruto';
+    try {
+      const chars = await AnimeCharacter.find({ active: true }).select('characterId').lean();
+      if (chars.length > 0) {
+        presetOutfit = chars[Math.floor(Math.random() * chars.length)].characterId;
+      }
+    } catch (e) {}
+
+    const guestId = new mongoose.Types.ObjectId();
+    const guestUsername = `guest_${Math.floor(1000 + Math.random() * 9000)}`;
+    const guestAvatar = {
+      ...generateRandomAvatarConfig(),
+      presetOutfit
+    };
+
+    const guestPayload = {
+      id: guestId,
+      _id: guestId,
+      username: guestUsername,
+      name: guestUsername,
+      role: 'user',
+      roles: ['user'],
+      isGuest: true,
+      avatarConfig: guestAvatar
+    };
+
+    const token = jwt.sign(
+      {
+        userId: guestId,
+        id: guestId,
+        studentId: guestId,
+        username: guestUsername,
+        name: guestUsername,
+        role: 'user',
+        roles: ['user'],
+        isGuest: true,
+        avatarConfig: guestAvatar
+      },
+      JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+
+    res.json({ token, user: guestPayload, student: guestPayload });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to create guest session' });
+  }
+});
+
 // Register new student account
 app.post('/api/auth/register', requireDb, async (req, res) => {
   try {
@@ -423,6 +474,20 @@ app.post('/api/auth/google', requireDb, async (req, res) => {
 // Get Student Me
 app.get(['/api/student/me', '/student/me'], requireDb, requireStudentAuth, async (req, res) => {
   try {
+    if (req.studentUser.isGuest) {
+      return res.json({
+        student: {
+          _id: req.studentUser.userId || req.studentUser.id,
+          id: req.studentUser.userId || req.studentUser.id,
+          username: req.studentUser.username,
+          name: req.studentUser.name || req.studentUser.username,
+          avatarConfig: req.studentUser.avatarConfig || generateRandomAvatarConfig(),
+          role: 'user',
+          roles: ['user'],
+          isGuest: true
+        }
+      });
+    }
     const id = req.studentUser.userId || req.studentUser.studentId;
     let user = await User.findById(id).select('-passwordHash');
     if (!user) {
@@ -454,6 +519,37 @@ app.put(['/api/student/profile', '/student/profile'], requireDb, requireStudentA
   try {
     const id = req.studentUser.userId || req.studentUser.studentId;
     const { username, avatarConfig } = req.body;
+    if (req.studentUser.isGuest) {
+      const nextAvatar = avatarConfig && typeof avatarConfig === 'object'
+        ? { ...(req.studentUser.avatarConfig || {}), ...avatarConfig }
+        : (req.studentUser.avatarConfig || generateRandomAvatarConfig());
+      const guestStudent = {
+        _id: id,
+        id,
+        username: req.studentUser.username,
+        name: req.studentUser.name || req.studentUser.username,
+        avatarConfig: nextAvatar,
+        role: 'user',
+        roles: ['user'],
+        isGuest: true
+      };
+      const refreshedToken = jwt.sign(
+        {
+          userId: id,
+          id,
+          studentId: id,
+          username: guestStudent.username,
+          name: guestStudent.name,
+          role: 'user',
+          roles: ['user'],
+          isGuest: true,
+          avatarConfig: nextAvatar
+        },
+        JWT_SECRET,
+        { expiresIn: '12h' }
+      );
+      return res.json({ token: refreshedToken, student: guestStudent });
+    }
     let user = await User.findById(id);
     if (!user) {
       user = await Student.findById(id);
